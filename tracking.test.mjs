@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SwingCoach } from './coach.mjs';
-import { PoseTracker } from './tracking.mjs';
+import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 
 const visibility = (x, y, confidence = .93) => ({ x, y, visibility: confidence });
 
@@ -73,3 +73,34 @@ test('rejects a front view whose full-body landmarks have shallow relative depth
   tracker.sample(points, 640, 480, 0);
   assert.equal(tracker.sample(points, 640, 480, 50).reason, 'angle');
 });
+
+test('uses a visible shoulder and hip even when only opposite sides are seen', () => {
+  const tracker = new PoseTracker();
+  const frame = sideView();
+  frame[12].visibility = 0;
+  frame[23].visibility = 0;
+  const result = tracker.sample(frame, 640, 480, 50);
+  assert.equal(result.reason, 'partial');
+  assert.equal(result.pose.wristObserved, true);
+  assert.equal(result.pose.points[3].x, frame[24].x * 640);
+});
+
+test('explains missing hips and shoulders separately', () => {
+  const tracker = new PoseTracker();
+  const frame = sideView();
+  frame[23].visibility = frame[24].visibility = 0;
+  assert.equal(tracker.sample(frame, 640, 480, 40).reason, 'hip');
+  frame[11].visibility = frame[12].visibility = 0;
+  assert.equal(tracker.sample(frame, 640, 480, 80).reason, 'shoulder');
+});
+
+test('restores padded model coordinates and excludes landmarks inferred outside the real image', () => {
+  const viewport = {x: .1, y: .12, width: .8, height: .68};
+  const frame = sideView().map((p) => ({ ...p, x: viewport.x + p.x * viewport.width, y: viewport.y + p.y * viewport.height }));
+  frame[25].y = frame[26].y = .93;
+  const result = new PoseTracker().sample(restoreLandmarks(frame, viewport), 640, 480, 20);
+  assert.equal(result.reason, 'partial');
+  assert.ok(Math.abs(result.pose.points[0].x - .49 * 640) < 1e-5);
+  assert.equal(result.pose.points[4], null);
+});
+

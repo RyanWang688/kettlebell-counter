@@ -107,7 +107,7 @@ try {
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
-    if (['side','mirror','second','dark','portrait'].includes(name) && goal === 15 && count !== 5) {
+    if (['side','mirror','second','dark','portrait','partial'].includes(name) && goal === 15 && count !== 5) {
       console.log('POSE DEBUG', JSON.stringify(await page.evaluate(() => window.poseDebug.filter((_, i) => i % 2 === 0))));
     }
     return { count, events };
@@ -137,6 +137,10 @@ try {
   assert.equal((await playback('second', 15)).count, 5);
   assert.equal((await playback('dark', 15)).count, 5);
   assert.equal((await playback('portrait', 15)).count, 5);
+  const partial = await playback('partial', 15);
+  assert.equal(partial.count, 5);
+  assert.ok(partial.events.feedback.some(([, line]) => /局部取景仍可计数/.test(line)), 'crop actually exercises partial framing');
+  assert.equal((await playback('insufficient', 15)).count, 0);
   const front = await playback('front', 15);
   assert.equal(front.count, 0);
   assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));

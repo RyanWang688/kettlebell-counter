@@ -1,5 +1,5 @@
 import { SwingCoach } from './coach.mjs';
-import { PoseTracker } from './tracking.mjs';
+import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
 import { TrainingAudio, cues } from './sound.mjs';
 
@@ -10,17 +10,28 @@ const ctx = canvas.getContext('2d');
 const inferenceFrame = document.createElement('canvas');
 const inferenceContext = inferenceFrame.getContext('2d', { alpha: false });
 
-function poseFrame() {
-  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-  if (scale === 1 || !inferenceContext) return video;
+function poseFrame(padded) {
+  const widthFactor = padded ? 1.20 : 1;
+  const heightFactor = padded ? 1.48 : 1;
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth * widthFactor, video.videoHeight * heightFactor));
+  if (!inferenceContext || (!padded && scale === 1)) return { source: video };
   const width = Math.round(video.videoWidth * scale);
   const height = Math.round(video.videoHeight * scale);
-  if (inferenceFrame.width !== width || inferenceFrame.height !== height) {
-    inferenceFrame.width = width;
-    inferenceFrame.height = height;
+  const frameWidth = Math.round(width * widthFactor);
+  const frameHeight = Math.round(height * heightFactor);
+  if (inferenceFrame.width !== frameWidth || inferenceFrame.height !== frameHeight) {
+    inferenceFrame.width = frameWidth;
+    inferenceFrame.height = frameHeight;
   }
-  inferenceContext.drawImage(video, 0, 0, width, height);
-  return inferenceFrame;
+  const x = Math.floor((frameWidth - width) / 2);
+  const y = Math.round((frameHeight - height) * .22);
+  if (padded) {
+    inferenceContext.fillStyle = '#30353b';
+    inferenceContext.fillRect(0, 0, frameWidth, frameHeight);
+  }
+  inferenceContext.drawImage(video, x, y, width, height);
+  const viewport = padded ? { x: x / frameWidth, y: y / frameHeight, width: width / frameWidth, height: height / frameHeight } : null;
+  return { source: inferenceFrame, viewport };
 }
 const coach = new SwingCoach();
 const status = byId('status');
@@ -53,6 +64,12 @@ function syncMusic() {
 }
 
 function showOutcome(session, result, sampleTime) {
+  if (result.type === 'limited') {
+    const message = '这次没看清完整的后摆和回落。保持肩、髋和摆动的手腕在画面内。';
+    session.feedback = { message, until: sampleTime + 1800 };
+    phase(message);
+    return;
+  }
   if (result.type === 'angle') {
     const message = '请转到身体侧面。';
     session.feedback = { message, until: sampleTime + 900 };
@@ -91,13 +108,15 @@ const tracking = byId('tracking');
 const facing = byId('facing');
 
 const messages = {
-  body: ['寻找身体', '请站到画面中央，侧身露出肩、髋和双手。'],
-  torso: ['躯干被遮挡', '请移动镜头，露出肩部和髋部。'],
+  body: ['寻找身体', '请侧身站到画面中央，让肩、髋和摆动的手腕入镜。'],
+  shoulder: ['未看清肩部', '请把一侧肩膀留在画面上方。'],
+  hip: ['未看清髋部', '请稍微向下调整镜头，露出胯部。'],
+  torso: ['未看清躯干', '请侧身露出肩和髋部。'],
   distance: ['距离偏远', '请向镜头靠近一点，让上半身更清楚。'],
-  wrist: ['手腕被遮挡', '请让双手和前摆区域留在画面里。'],
+  wrist: ['未看清手腕', '请让至少一只手腕的前摆和后摆都留在画面内。'],
   angle: ['请转身', '请转到身体侧面。'],
   recovering: ['正在恢复追踪', '手腕短暂被遮挡，保持侧身，网页会自动恢复。'],
-  partial: ['追踪中 · 下肢少量遮挡', '已识别肩、髋和双手。能拍到膝盖时，动作反馈会更完整。'],
+  partial: ['局部取景 · 可计数', '肩、髋和手腕已识别。局部取景仍可计数。'],
   ready: ['追踪正常', '保持侧身，可以开始摆动。']
 };
 
@@ -117,6 +136,18 @@ function describeTracking(session, reason, time) {
   const [label, message] = messages[reason];
   indicator(reason === 'partial' ? 'ready' : reason, label, ['ready', 'partial'].includes(reason) ? 'ready' : 'warn');
   if (!(session.feedback?.until >= time)) phase(message);
+}
+
+function adaptFraming(session, reason, now) {
+  if (!['body', 'shoulder', 'hip', 'torso', 'wrist'].includes(reason)) {
+    session.unseenSince = null;
+    return;
+  }
+  session.unseenSince ??= now;
+  if (now - session.unseenSince < (session.padded ? 1250 : 500)) return;
+  session.padded = !session.padded;
+  session.unseenSince = now;
+  coach.clearCycle();
 }
 
 function drawPose(pose) {
@@ -265,16 +296,18 @@ async function start(file) {
       if (video.readyState >= 2 && mediaTime !== session.previousTime) {
         session.previousTime = mediaTime;
         try {
-          const landmarks = await bounded(Promise.resolve(engine.sample(poseFrame(), now)), 3800, 'Pose frame timed out');
+          const frameInput = poseFrame(session.padded);
+          const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
           if (current !== session) return;
           session.lastResult = performance.now();
           const sampleTime = mediaTime * 1000;
-          const result = session.tracker.sample(landmarks, video.videoWidth, video.videoHeight, sampleTime);
+          const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
           drawPose(result.pose);
           describeTracking(session, result.reason, sampleTime);
           const outcome = coach.update(result.incomplete ? null : result.pose, sampleTime);
           if (outcome) showOutcome(session, outcome, sampleTime);
           else if (session.feedback?.until >= sampleTime) phase(session.feedback.message, session.feedback.kind);
+          adaptFraming(session, result.reason, sampleTime);
         } catch (error) {
           if (current !== session) return;
           console.warn(error);
@@ -361,4 +394,5 @@ byId('testSound').onclick = async () => {
 music.onchange = syncMusic;
 volume.oninput = syncMusic;
 window.addEventListener('pagehide', () => stop('已停止。'));
+
 

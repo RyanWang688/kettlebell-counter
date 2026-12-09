@@ -27,7 +27,7 @@ export class SwingCoach {
       this.setupSince = pose.setup ? this.setupSince ?? now : null;
       if (this.setupSince !== null && now - this.setupSince >= 20) {
         this.attempt = {
-          bottomAt: now, hinge: pose.bottom, peak: Infinity,
+          bottomAt: now, hinge: pose.bottom, peak: Infinity, partial: Boolean(pose.partial),
           peakAt: now, topSince: null, extension: false
         };
       }
@@ -35,6 +35,7 @@ export class SwingCoach {
     }
 
     const swing = this.attempt;
+    swing.partial ||= Boolean(pose.partial);
     if (swing.peak === Infinity && pose.setup) {
       swing.bottomAt = now;
       swing.hinge ||= pose.bottom;
@@ -65,8 +66,10 @@ export class SwingCoach {
       : !swing.extension ? 'finish' : null;
     if (cue) {
       if (this.lastOffAngle !== null && now - this.lastOffAngle < 1750) return { type: 'angle' };
+      if (swing.partial && (cue === 'hinge' || cue === 'finish')) return { type: 'limited' };
       return { type: 'cue', cue };
     }
     return { type: 'rep', count: ++this.count };
   }
 }
+

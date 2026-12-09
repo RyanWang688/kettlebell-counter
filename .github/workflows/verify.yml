@@ -61,6 +61,10 @@ jobs:
             curl -fLsS --max-time 20 -e 'https://musclewiki.com/' "https://media.musclewiki.com/media/uploads/videos/branded/$name" -o "/tmp/swing-${view}.mp4"
             ffprobe -v error -show_entries format=duration "/tmp/swing-${view}.mp4"
           done
+          second="female-Kettlebells-kettlebell-swing-side.mp4"
+          curl -fLsS --max-time 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36' -e 'https://musclewiki.com/exercise/kettlebell-swing' "https://musclewiki.com/api-next/videos/$second" -o /tmp/swing-second.mp4 ||
+          curl -fLsS --max-time 20 -e 'https://musclewiki.com/' "https://media.musclewiki.com/media/uploads/videos/branded/$second" -o /tmp/swing-second.mp4
+          ffprobe -v error -show_entries format=duration /tmp/swing-second.mp4
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf hflip -an /tmp/swing-mirror.mp4
           ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t 0.66 -an /tmp/swing-incomplete.mp4

@@ -37,12 +37,13 @@ test('discards an interrupted or front-facing cycle', () => {
   coach.update(backswing, 0);
   coach.update(backswing, 45);
   coach.update(null, 70);
-  coach.update(peak, 290);
-  assert.equal(coach.update(falling, 420), null);
+  coach.update(peak, 320);
+  assert.equal(coach.update(falling, 450), null);
   coach.update(backswing, 700);
   coach.update(backswing, 760);
   coach.update({ sideways: false }, 820);
-  coach.update(peak, 900);
-  assert.equal(coach.update(falling, 1010), null);
+  coach.update({ sideways: false }, 970);
+  coach.update(peak, 1010);
+  assert.equal(coach.update(falling, 1110), null);
   assert.equal(coach.count, 0);
 });

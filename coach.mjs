@@ -6,21 +6,24 @@ export class SwingCoach {
 
   clearCycle() {
     this.lastFrame = null;
+    this.offAngleSince = null;
     this.setupSince = null;
     this.attempt = null;
   }
 
   update(pose, now) {
-    if (this.lastFrame !== null && now - this.lastFrame > 185) this.clearCycle();
+    if (this.lastFrame !== null && now - this.lastFrame > 255) this.clearCycle();
     if (!pose) return null;
     if (!pose.sideways) {
-      this.clearCycle();
+      this.offAngleSince ??= now;
+      if (now - this.offAngleSince >= 135) this.clearCycle();
       return null;
     }
+    this.offAngleSince = null;
     this.lastFrame = now;
     if (!this.attempt) {
       this.setupSince = pose.setup ? this.setupSince ?? now : null;
-      if (this.setupSince !== null && now - this.setupSince >= 28) {
+      if (this.setupSince !== null && now - this.setupSince >= 20) {
         this.attempt = {
           bottomAt: now, hinge: pose.bottom, peak: Infinity,
           peakAt: now, topSince: null, extension: false
@@ -69,11 +72,17 @@ export function readPose(landmarks, width, height, previousSide) {
     points: ids.map((id) => ({ ...landmarks[id], x: landmarks[id].x * width, y: landmarks[id].y * height })),
     score: [ids[0], ids[2], ids[3], ids[4]].reduce((sum, id) => sum + (landmarks[id].visibility ?? 0), 0)
   }));
-  const best = Number(sides[1].score > sides[0].score);
-  const side = previousSide !== null && sides[previousSide].score >= sides[best].score - .22 ? previousSide : best;
+  const isVisible = ({ points }) => [0, 2, 3, 4].every((index) => {
+    const point = points[index];
+    return point.visibility >= .46 && point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height;
+  });
+  const visible = sides.map(isVisible);
+  if (!visible[0] && !visible[1]) return null;
+  const best = Number(visible[1] && (!visible[0] || sides[1].score > sides[0].score));
+  const side = previousSide !== null && visible[previousSide] && sides[previousSide].score >= sides[best].score - .22
+    ? previousSide : best;
   const { points } = sides[side];
   const [shoulder, , wrist, hip, knee] = points;
-  if ([shoulder, wrist, hip, knee].some((point) => point.visibility < .46 || point.x < 0 || point.x > width || point.y < 0 || point.y > height)) return null;
   const torso = Math.hypot(shoulder.x - hip.x, shoulder.y - hip.y);
   if (torso < height * .085 || hip.y <= shoulder.y || knee.y <= hip.y) return null;
 
@@ -88,8 +97,8 @@ export function readPose(landmarks, width, height, previousSide) {
   const hipAngle = Math.acos(Math.max(-1, Math.min(1, Math.cos(thigh - trunk)))) * 180 / Math.PI;
   const reach = Math.abs(wrist.x - shoulder.x) / torso;
   const handHeight = (wrist.y - shoulder.y) / torso;
-  const bottom = lean >= 27 && hipAngle <= 147 && wrist.y > hip.y - .04 * torso && reach < 1.42;
-  const setup = bottom || (wrist.y > hip.y - .13 * torso &&
+  const bottom = lean >= 27 && hipAngle <= 147 && wrist.y > hip.y - .13 * torso && reach < 1.42;
+  const setup = bottom || (wrist.y > hip.y - .22 * torso &&
     ((lean >= 18 && hipAngle <= 160 && reach < 1.50) || (reach < .40 && handHeight > .95)));
   const upright = lean <= 23 && hipAngle >= 151;
   return { points, side, sideways: true, bottom, setup, upright, reach, height: handHeight };

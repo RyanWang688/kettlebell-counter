@@ -26,6 +26,15 @@ try {
   const page = await context.newPage();
   page.on('pageerror', (error) => console.log('Page exception:', error.message));
   page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
+  const coachModule = await readFile('dist/coach.mjs','utf8');
+  await page.route('**/coach.mjs', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: coachModule.replace('  update(pose, now) {', `  update(pose, now) {
+    window.poseDebug?.push([Math.round(now), pose?.sideways ? [
+      Number(pose.setup), Number(pose.bottom), Number(pose.upright),
+      Number(pose.reach.toFixed(2)), Number(pose.height.toFixed(2))
+    ] : pose ? 'front' : null, Number(this.attempt?.peak.toFixed(2)), this.count]);`)
+  }));
   await page.goto('http://127.0.0.1:' + server.address().port);
   assert.equal(await page.title(), '壶铃摆动计数器');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -80,7 +89,7 @@ try {
 
   const playback = async (name, goal) => {
     await page.locator('#target').fill(String(goal));
-    await page.evaluate(() => { window.coachEvents.feedback = []; });
+    await page.evaluate(() => { window.coachEvents.feedback = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#file').click();
     await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
@@ -89,6 +98,9 @@ try {
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
+    if (['side','mirror','second'].includes(name) && goal === 15 && count !== 5) {
+      console.log('POSE DEBUG', JSON.stringify(await page.evaluate(() => window.poseDebug.filter((_, i) => i % 2 === 0))));
+    }
     return { count, events };
   };
 
@@ -107,6 +119,7 @@ try {
   await page.locator('#music').uncheck();
   assert.equal((await playback('side', 15)).count, 5);
   assert.equal((await playback('mirror', 15)).count, 5);
+  assert.equal((await playback('second', 15)).count, 5);
   assert.equal((await playback('front', 15)).count, 0);
   assert.equal((await playback('incomplete', 15)).count, 0);
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);

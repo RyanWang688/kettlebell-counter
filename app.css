@@ -44,9 +44,11 @@ button:disabled { opacity: .48; cursor: default; }
 .stepper button, .sound-controls button, select, .ghost { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #24291e; color: #f2f4ea; padding: 7px 11px; }
 .stepper button { font-size: 1.2rem; }
 .stepper-value { display: flex; justify-content: center; align-items: baseline; gap: 4px; }
-.stepper-value input { width: 2ch; min-width: 64px; border: 0; padding: 0; color: var(--accent); background: transparent; text-align: center; appearance: textfield; font-size: 2.85rem; font-weight: 730; font-variant-numeric: tabular-nums; }
+.stepper-value input { width: 3.5ch; min-width: 0; border: 0; padding: 0; color: var(--accent); background: transparent; text-align: center; appearance: textfield; font-size: 2.85rem; font-weight: 730; font-variant-numeric: tabular-nums; }
 .stepper-value input::-webkit-inner-spin-button, .stepper-value input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .stepper-value span { color: var(--muted); font-size: .85rem; }
+.goal-range { display: flex; align-items: center; gap: 10px; margin-top: 2px; color: var(--muted); font-size: .77rem; font-variant-numeric: tabular-nums; }
+.goal-range input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .settings-list { padding: 12px 0 16px; }
 .setting { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .875rem; }
 .setting label { white-space: nowrap; }

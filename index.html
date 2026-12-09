@@ -29,8 +29,13 @@
         <label for="target">目标次数</label>
         <div class="stepper">
           <button id="decrease" type="button" aria-label="减少目标次数">−</button>
-          <div class="stepper-value"><input id="target" type="number" min="1" max="50" step="1" value="15" inputmode="numeric" required><span aria-hidden="true">次</span></div>
+          <div class="stepper-value"><input id="target" type="number" min="1" max="500" step="1" value="15" inputmode="numeric" required><span aria-hidden="true">次</span></div>
           <button id="increase" type="button" aria-label="增加目标次数">＋</button>
+        </div>
+        <div class="goal-range">
+          <span aria-hidden="true">1</span>
+          <input id="targetRange" type="range" min="1" max="500" step="1" value="15" aria-label="滑动选择目标次数">
+          <span aria-hidden="true">500</span>
         </div>
       </div>
       <div class="settings-list">

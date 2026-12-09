@@ -24,6 +24,38 @@ export const guidance = {
   retry: ['训练已中断，请检查设备后重试。', 'Training stopped. Check the device and try again.']
 };
 
+export const numberParts = {
+  zero: ['零', 'zero'],
+  tenPrefix: ['一十', 'ten'],
+  '60': ['六十', 'sixty'],
+  '70': ['七十', 'seventy'],
+  '80': ['八十', 'eighty'],
+  '90': ['九十', 'ninety'],
+  '100': ['一百', 'one hundred'],
+  '200': ['二百', 'two hundred'],
+  '300': ['三百', 'three hundred'],
+  '400': ['四百', 'four hundred'],
+  '500': ['五百', 'five hundred']
+};
+
+function numberClips(key, language) {
+  if (!/^\d+$/.test(key) || Number(key) <= 50 || Object.hasOwn(numberParts, key)) return [key];
+  const number = Number(key);
+  const hundred = Math.floor(number / 100) * 100;
+  const remainder = number % 100;
+  const words = hundred ? [String(hundred)] : [];
+  if (hundred && remainder < 10 && language === 'zh') words.push('zero');
+  if (hundred && remainder >= 10 && remainder < 20 && language === 'zh') {
+    words.push('tenPrefix');
+    if (remainder > 10) words.push(String(remainder - 10));
+  } else if (remainder <= 50 || remainder % 10 === 0) {
+    words.push(String(remainder));
+  } else {
+    words.push(String(remainder - remainder % 10), String(remainder % 10));
+  }
+  return words;
+}
+
 const interval = 60 / 108 / 2;
 const bassLine = [55, 55, 65.41, 49];
 
@@ -136,9 +168,13 @@ export class TrainingAudio {
     const busy = this.voiceUntil > now;
     if (busy && kind !== 'goal' && (kind === 'cue' || this.voiceKind === 'cue')) return false;
 
-    const clips = keys.map((key) => {
-      const pack = this.packs.get(language === 'zh' && Object.hasOwn(guidance, key) ? 'zh-guide' : language);
-      return { buffer: pack?.buffer, timing: pack?.index?.[key] };
+    const clips = keys.flatMap((key) => {
+      const words = numberClips(key, language);
+      return words.map((word, index) => {
+        const supplemental = Object.hasOwn(guidance, word) || Object.hasOwn(numberParts, word);
+        const pack = this.packs.get(language === 'zh' && supplemental ? 'zh-guide' : language);
+        return { buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .085 : .02 };
+      });
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
       if (language !== 'beep' && kind === 'cue') return false;
@@ -151,14 +187,14 @@ export class TrainingAudio {
 
     this.cancelVoice();
     let time = now + .02;
-    for (const { buffer, timing: [offset, duration] } of clips) {
+    for (const { buffer, timing: [offset, duration], gap } of clips) {
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
       this.playing.add(source);
       source.onended = () => this.playing.delete(source);
       source.start(time, offset, duration);
-      time += duration + .085;
+      time += duration + gap;
     }
     this.voiceUntil = time;
     this.voiceKind = kind;

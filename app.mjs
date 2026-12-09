@@ -41,6 +41,7 @@ const status = byId('status');
 const soundStatus = byId('soundStatus');
 const mode = byId('sound');
 const target = byId('target');
+const targetRange = byId('targetRange');
 const music = byId('music');
 const volume = byId('musicVolume');
 const audio = new TrainingAudio((message) => {
@@ -265,6 +266,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   byId('camera').disabled = false;
   byId('file').disabled = false;
   target.disabled = false;
+  targetRange.disabled = false;
   facing.disabled = false;
   phase(message, kind);
   if (hadSession) showTraining('summary');
@@ -283,6 +285,7 @@ async function start(file) {
   coach.count = 0;
   renderCount();
   target.disabled = true;
+  targetRange.disabled = true;
   facing.disabled = true;
   const directCamera = !file && mobileCamera;
   const session = { tracker: new PoseTracker(), videoCallback: !directCamera && typeof video.requestVideoFrameCallback === 'function' };
@@ -492,9 +495,14 @@ byId('reset').onclick = () => {
 };
 target.oninput = () => {
   if (!target.validity.valid) return;
-  activeGoal = Number(target.value);
+  activeGoal = target.valueAsNumber;
+  targetRange.value = target.value;
   coach.count = 0;
   renderCount();
+};
+targetRange.oninput = () => {
+  target.value = targetRange.value;
+  target.oninput();
 };
 mode.onchange = () => {
   audio.cancelVoice();

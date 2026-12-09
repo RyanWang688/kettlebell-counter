@@ -130,6 +130,31 @@ try {
   await page.locator('#decrease').click();
   assert.equal(await page.locator('#target').inputValue(), '15');
 
+  const slider = page.getByRole('slider', { name: '滑动选择目标次数' });
+  const targetInput = page.locator('#target');
+  await slider.press('End');
+  assert.equal(await targetInput.inputValue(), '500');
+  await page.locator('#increase').click();
+  assert.equal(await targetInput.inputValue(), '500');
+  await slider.press('ArrowLeft');
+  assert.equal(await targetInput.inputValue(), '499');
+  const sliderBox = await slider.boundingBox();
+  assert.ok(sliderBox.height >= 44);
+  await page.mouse.move(sliderBox.x + sliderBox.width - 10, sliderBox.y + sliderBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(sliderBox.x + sliderBox.width * .6, sliderBox.y + sliderBox.height / 2, { steps: 12 });
+  await page.mouse.up();
+  const dragged = Number(await targetInput.inputValue());
+  assert.ok(Number.isInteger(dragged) && dragged > 200 && dragged < 400);
+  assert.equal(await slider.inputValue(), String(dragged));
+  await slider.press('Home');
+  await page.locator('#decrease').click();
+  assert.equal(await targetInput.inputValue(), '1');
+  await targetInput.fill('501');
+  assert.equal(await targetInput.evaluate((input) => input.validity.rangeOverflow), true);
+  await targetInput.fill('10.5');
+  assert.equal(await targetInput.evaluate((input) => input.validity.stepMismatch), true);
+
   const returnToSetup = async () => {
     if (await page.locator('#back').isVisible()) await page.locator('#back').click();
     assert.equal(await page.locator('#setup').isVisible(), true);
@@ -341,6 +366,36 @@ try {
   } finally {
     await phoneBrowser.close();
   }
+  for (const language of ['zh', 'en']) {
+    assert.equal(await page.evaluate(async (language) => {
+      const { TrainingAudio } = await import('/sound.mjs');
+      const audio = new TrainingAudio(() => {});
+      await audio.unlock(language);
+      const voiced = ['51', '99', '101', '110', '160', '199', '250', '499', '500'].every((number) =>
+        audio.announce([number], language, 'goal'));
+      audio.cancelVoice();
+      await audio.context.close();
+      return voiced;
+    }, language), true, language + ' speech covers counts over 50');
+  }
+
+  // Start two reps below the max, then finish naturally with reference footage.
+  await page.evaluate(async () => {
+    const { SwingCoach } = await import('/coach.mjs');
+    const update = SwingCoach.prototype.update;
+    SwingCoach.prototype.update = function (...args) {
+      this.count = 498;
+      SwingCoach.prototype.update = update;
+      return update.apply(this, args);
+    };
+  });
+  const maximum = await playback('side', 500);
+  assert.equal(maximum.count, 500);
+  assert.equal(await page.locator('#progress').getAttribute('max'), '500');
+  assert.equal(await page.locator('#progress').getAttribute('value'), '500');
+  assert.match(await page.locator('#status').textContent(), /目标达成/);
+  assert.ok(maximum.events.clips.includes(guide['500'][0]), '500 is spoken at the goal');
+  console.log('PASS: 1–500 integer slider, upper-bound workout and bilingual counting above 50');
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

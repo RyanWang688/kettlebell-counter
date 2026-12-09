@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
-const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.css': 'text/css', '.js': 'text/javascript' };
+const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.webm': 'video/webm', '.css': 'text/css', '.js': 'text/javascript' };
 const server = createServer(async (request, response) => {
   const route = request.url === '/' ? '/index.html' : request.url;
   try {
-    const body = await readFile(join('dist', route));
+    const body = await readFile(route === '/test-portrait.webm' ? '/tmp/swing-portrait.webm' : join('dist', route));
     response.writeHead(200, { 'content-type': mime[extname(route)] ?? 'application/octet-stream' });
     response.end(body);
   } catch {
@@ -233,6 +233,11 @@ try {
           window.captureConstraints = constraints;
           return nativeGet(constraints);
         };
+        const videoClock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+        Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+          configurable: true, get() { return this.id === 'feed' && this.srcObject ? 0 : videoClock.get.call(this); },
+          set: videoClock.set
+        });
         HTMLVideoElement.prototype.requestVideoFrameCallback = () => { throw Error('Phone path must not use video frame callbacks'); };
       });
       await phone.goto('http://127.0.0.1:' + server.address().port);
@@ -246,11 +251,62 @@ try {
       await phone.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),null,{timeout:35000});
       assert.equal(await phone.locator('#count').textContent(), '2');
       assert.equal(await phone.locator('#stage').getAttribute('data-engine'), 'compatibility');
-      console.log('PASS: simulated portrait camera and mobile browser', userAgent.includes('iPhone') ? 'iPhone' : 'Android Chrome');
+      assert.equal(await phone.locator('#feed').evaluate(video => video.currentTime), 0);
+      console.log('PASS: portrait camera with frozen video timestamp', userAgent.includes('iPhone') ? 'iPhone' : 'Android Chrome');
       await phone.close();
     }
   } finally {
     await phoneBrowser.close();
+  }
+  const safariEngine = await webkit.launch();
+  try {
+    const safari = await safariEngine.newPage({
+      viewport:{width:390,height:844}, isMobile:true, hasTouch:true,
+      userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1'
+    });
+    safari.on('console', message => { if (['error','warning'].includes(message.type())) console.log('WebKit:', message.text()); });
+    safari.on('pageerror', error => console.log('WebKit exception:', error.message));
+    await safari.addInitScript(() => {
+      const clock = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+        configurable:true, get() { return this.id === 'feed' && this.srcObject ? 0 : clock.get.call(this); },
+        set:clock.set
+      });
+      navigator.mediaDevices.getUserMedia = async () => {
+        const source = document.createElement('video');
+        source.muted = true;
+        source.playsInline = true;
+        source.loop = true;
+        source.src = URL.createObjectURL(await fetch('/test-portrait.webm').then(r=>r.blob()));
+        await source.play();
+        const surface = document.createElement('canvas');
+        surface.width = source.videoWidth;
+        surface.height = source.videoHeight;
+        const ctx = surface.getContext('2d');
+        const stream = surface.captureStream(24);
+        function draw() {
+          ctx.drawImage(source, 0, 0);
+          if (stream.active) requestAnimationFrame(draw);
+          else { source.pause(); URL.revokeObjectURL(source.src); }
+        }
+        draw();
+        return stream;
+      };
+    });
+    await safari.goto('http://127.0.0.1:' + server.address().port);
+    await safari.locator('#target').fill('2');
+    await safari.locator('#camera').click();
+    try {
+      await safari.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, {timeout:45000});
+    } catch (error) {
+      console.log('WebKit camera status', await safari.locator('#status').textContent());
+      throw error;
+    }
+    assert.equal(await safari.locator('#count').textContent(), '2');
+    console.log('PASS: WebKit portrait video stream counts with a frozen live video timestamp');
+    await safari.close();
+  } finally {
+    await safariEngine.close();
   }
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {

@@ -291,6 +291,7 @@ async function start(file) {
     indicator('body', '寻找身体');
     session.lastResult = performance.now();
     session.lastCallback = session.lastResult;
+    session.startedAt = session.lastResult;
     session.watchdog = setInterval(() => {
       if (current !== session) return;
       const now = performance.now();
@@ -319,7 +320,11 @@ async function start(file) {
       if (current !== session) return;
       session.lastCallback = performance.now();
       const mediaTime = info?.mediaTime ?? video.currentTime;
-      if (video.readyState >= 2 && mediaTime !== session.previousTime) {
+      const frameDue = directCamera
+        ? now - (session.lastSampleAt ?? -Infinity) >= 34
+        : mediaTime !== session.previousTime;
+      if (video.readyState >= 2 && video.videoWidth && video.videoHeight && frameDue) {
+        session.lastSampleAt = now;
         session.previousTime = mediaTime;
         session.processing = true;
         try {
@@ -336,7 +341,8 @@ async function start(file) {
               }
             }
           }
-          const sampleTime = mediaTime * 1000;
+          // On phones the live video clock can stall while decoded frames keep arriving.
+          const sampleTime = directCamera ? now - session.startedAt : mediaTime * 1000;
           const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
           drawPose(result.pose);
           describeTracking(session, result.reason, sampleTime);

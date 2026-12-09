@@ -7,6 +7,7 @@ export class SwingCoach {
   clearCycle() {
     this.lastFrame = null;
     this.offAngleSince = null;
+    this.lastOffAngle = null;
     this.setupSince = null;
     this.attempt = null;
   }
@@ -17,6 +18,7 @@ export class SwingCoach {
     if (!pose.sideways) {
       this.offAngleSince ??= now;
       if (now - this.offAngleSince >= 135) this.clearCycle();
+      this.lastOffAngle = now;
       return null;
     }
     this.offAngleSince = null;
@@ -56,10 +58,14 @@ export class SwingCoach {
 
     this.attempt = null;
     this.setupSince = pose.setup ? now : null;
-    if (!swing.hinge) return { type: 'cue', cue: 'hinge' };
-    if (swing.peak < -.66) return { type: 'cue', cue: 'overhead' };
-    if (swing.peak > .56) return { type: 'cue', cue: 'low' };
-    if (!swing.extension) return { type: 'cue', cue: 'finish' };
+    const cue = !swing.hinge ? 'hinge'
+      : swing.peak < -.66 ? 'overhead'
+      : swing.peak > .56 ? 'low'
+      : !swing.extension ? 'finish' : null;
+    if (cue) {
+      if (this.lastOffAngle !== null && now - this.lastOffAngle < 1750) return { type: 'angle' };
+      return { type: 'cue', cue };
+    }
     return { type: 'rep', count: ++this.count };
   }
 }

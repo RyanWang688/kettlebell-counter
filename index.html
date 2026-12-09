@@ -91,6 +91,12 @@ function syncMusic() {
 }
 
 function showOutcome(session, result, sampleTime) {
+  if (result.type === 'angle') {
+    const message = '请转到身体侧面。';
+    session.feedback = { message, until: sampleTime + 900 };
+    phase(message);
+    return;
+  }
   if (result.type === 'cue') {
     const [message] = cues[result.cue];
     session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
@@ -319,3 +325,4 @@ window.addEventListener('pagehide', () => stop('已停止。'));
 </script>
 </body>
 </html>
+

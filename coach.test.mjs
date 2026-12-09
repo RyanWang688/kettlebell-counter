@@ -47,3 +47,10 @@ test('discards an interrupted or front-facing cycle', () => {
   assert.equal(coach.update(falling, 1110), null);
   assert.equal(coach.count, 0);
 });
+
+test('asks for a side view before judging a cue from a mixed angle', () => {
+  const coach = new SwingCoach();
+  coach.update({ sideways: false }, 0);
+  assert.deepEqual(swing(coach, 30, { ...backswing, bottom: false }), [{ type: 'angle' }]);
+  assert.equal(coach.count, 0);
+});

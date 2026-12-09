@@ -120,7 +120,11 @@ try {
   assert.equal((await playback('side', 15)).count, 5);
   assert.equal((await playback('mirror', 15)).count, 5);
   assert.equal((await playback('second', 15)).count, 5);
-  assert.equal((await playback('front', 15)).count, 0);
+  const front = await playback('front', 15);
+  assert.equal(front.count, 0);
+  assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
+  assert.ok(!front.events.feedback.some(([, line]) => /把髋部|前摆/.test(line)),
+    'a front-facing clip gets camera guidance without a technical form judgment');
   assert.equal((await playback('incomplete', 15)).count, 0);
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
 

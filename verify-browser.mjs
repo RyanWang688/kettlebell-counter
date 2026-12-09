@@ -181,7 +181,7 @@ try {
       const engine = await realStartPoseEngine(options);
       if (options?.compatibility) return engine;
       if (!engine.background) throw Error('Test requires a worker');
-      return {...engine, sample: async () => { throw Error('Injected frame-transfer failure'); }};
+      return {...engine, sample: async () => undefined};
     }`
   }));
   await recovery.goto('http://127.0.0.1:' + server.address().port);
@@ -193,6 +193,7 @@ try {
   await recovery.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
     null, {timeout:25000});
   assert.equal(await recovery.locator('#count').textContent(), '1');
+  console.log('PASS: live camera with silent empty worker results switches to compatibility and counts');
   await recovery.close();
 
   const wechat = await browser.newPage({

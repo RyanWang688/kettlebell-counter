@@ -319,6 +319,15 @@ async function start(file) {
           const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
           if (current !== session) return;
           session.lastResult = performance.now();
+          if (session.stream && engine.background && !session.recovered) {
+            if (landmarks?.length) session.emptyFramesSince = null;
+            else {
+              session.emptyFramesSince ??= performance.now();
+              if (performance.now() - session.emptyFramesSince >= 2600) {
+                throw new Error('Pose worker returned no landmarks while camera frames were arriving');
+              }
+            }
+          }
           const sampleTime = mediaTime * 1000;
           const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
           drawPose(result.pose);

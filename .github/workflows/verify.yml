@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   browser-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +76,7 @@ jobs:
               const chooser = page.waitForEvent('filechooser');
               await page.locator('#file').click();
               await (await chooser).setFiles('/tmp/swing-' + view + '.mp4');
-              await page.waitForFunction(() => /录像结束|无法|中断/.test(document.querySelector('#status').textContent), { timeout: 45000 });
+              await page.waitForFunction(() => /录像结束|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 45000 });
               assert.match(await page.locator('#status').textContent(), /录像结束/);
               const count = Number(await page.locator('#count').textContent());
               console.log(view, count, JSON.stringify(await page.evaluate(() => window.repTimes)));
@@ -93,7 +93,7 @@ jobs:
             await page.locator('#reset').click();
             await page.locator('#camera').click();
             await page.waitForFunction(() => document.querySelector('video').srcObject?.active);
-            await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 1, { timeout: 25000 });
+            await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 1, null, { timeout: 25000 });
             await page.locator('#stop').click();
             assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
             await page.locator('#reset').click();

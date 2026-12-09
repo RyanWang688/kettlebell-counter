@@ -19,6 +19,7 @@ jobs:
         run: |
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
           for view in side front; do
             name="male-Kettlebells-kettlebell-swing-${view}.mp4"
             curl -fLsS --max-time 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36' -e 'https://musclewiki.com/exercise/kettlebell-swing' "https://musclewiki.com/api-next/videos/$name" -o "/tmp/swing-${view}.mp4" ||
@@ -26,7 +27,6 @@ jobs:
             ffprobe -v error -show_entries format=duration "/tmp/swing-${view}.mp4"
           done
           ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
-          ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'fps=5,scale=256:144,tile=6x8' -frames:v 1 /tmp/side-contact.jpg
       - name: Verify real video inference and browser controls
         run: |
           node --input-type=module <<'JS'
@@ -86,7 +86,6 @@ jobs:
             };
 
             const side = await replay('side');
-            await page.screenshot({path:'/tmp/side-result.png'});
             assert.ok(side > 0, 'side view must produce actual counts');
             assert.equal(await page.evaluate(() => window.testBeeps), side + 1);
             const front = await replay('front');
@@ -106,10 +105,3 @@ jobs:
             await new Promise(resolve => server.close(resolve));
           }
           JS
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: verification-images
-          path: |
-            /tmp/side-contact.jpg
-            /tmp/side-result.png

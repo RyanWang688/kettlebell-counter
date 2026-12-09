@@ -12,7 +12,10 @@ export async function createPoseModel(preferredQuality = 'full') {
   const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', assets).href);
   for (const quality of preferredQuality === 'lite' ? ['lite'] : ['full', 'lite']) {
     const family = `pose_landmarker_${quality}`;
+    // Give main-thread runtimes a DOM WebGL surface separate from the frame input canvas.
+    const canvas = typeof document === 'undefined' ? undefined : document.createElement('canvas');
     const creating = PoseLandmarker.createFromOptions(fileset, {
+      ...(canvas ? { canvas } : {}),
       baseOptions: { modelAssetPath: new URL(`${family}.task`, assets).href, delegate: 'CPU' },
       runningMode: 'VIDEO', numPoses: 1,
       minPoseDetectionConfidence: .39, minPosePresenceConfidence: .40, minTrackingConfidence: .41

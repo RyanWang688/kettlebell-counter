@@ -1,7 +1,8 @@
 name: Verify and publish training coach
 on:
   push:
-    branches: [main, training-coach]
+    branches: [main, tracking-ux]
+    paths-ignore: [build_qwen.py, '.github/workflows/mandarin-voice.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,7 +24,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check swing recognition with controlled landmark sequences
-        run: node --test coach.test.mjs
+        run: node --test coach.test.mjs tracking.test.mjs
       - name: Restore bilingual coach audio
         id: coach-audio
         uses: actions/cache/restore@v4
@@ -51,7 +52,8 @@ jobs:
           key: ${{ steps.coach-audio.outputs.cache-primary-key }}
       - name: Assemble public site
         run: |
-          cp index.html coach.mjs sound.mjs dist/
+          cp index.html app.css app.mjs coach.mjs sound.mjs tracking.mjs vision.mjs pose-worker.js dist/
+          if [ -f voice/zh.mp3 ]; then cp voice/zh.mp3 voice/zh.json dist/audio/; fi
           touch dist/.nojekyll
       - name: Collect public reference footage
         run: |
@@ -68,8 +70,16 @@ jobs:
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf hflip -an /tmp/swing-mirror.mp4
           ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t 0.66 -an /tmp/swing-incomplete.mp4
+          ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'eq=brightness=-0.19:contrast=0.84' -an /tmp/swing-dark.mp4
+          ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'crop=512:720:270:0' -an /tmp/swing-portrait.mp4
       - name: Verify the release build with real pose inference, video, and audio
         run: node verify-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ux-previews
+          path: /tmp/ux-*.png
+          retention-days: 7
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

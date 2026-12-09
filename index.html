@@ -3,326 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#171d1a">
+<meta name="theme-color" content="#0d121a">
 <title>壶铃摆动计数器</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;background:#151a17;color:#f3f4ea;--muted:#acb7ad;--line:#3b4640;--lime:#d0f77f}*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:auto;padding:clamp(20px,5vw,64px)}header{margin-bottom:26px}h1{font-size:clamp(30px,6vw,54px);letter-spacing:-.055em;margin:0 0 10px}p{margin:0;line-height:1.65}.muted{color:var(--muted)}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);gap:18px}.stage,.control{background:#202823;border:1px solid var(--line);border-radius:22px;overflow:hidden}.stage{aspect-ratio:4/3;position:relative;background:#1b221e;display:grid;place-items:center}.stage video,.stage canvas{position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none}.stage video{visibility:hidden}.stage.active video{visibility:visible}.stage canvas{display:none}.stage.active canvas{display:block}.placeholder{max-width:29ch;text-align:center;padding:20px}.stage.active .placeholder{display:none}.control{padding:22px;display:flex;flex-direction:column;gap:14px}.count{font-size:clamp(78px,13vw,128px);font-weight:730;font-variant-numeric:tabular-nums;letter-spacing:-.065em;line-height:1;color:var(--lime)}.status{min-height:3.4em}.actions,.options{display:flex;flex-wrap:wrap;gap:8px}button,select{font:inherit;color:inherit;background:#29342d;border:1px solid #526156;border-radius:10px;padding:10px 12px;min-height:44px}button{cursor:pointer}button.primary{background:var(--lime);color:#182114;border-color:transparent;font-weight:700;flex:1}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:3px}.options{align-items:center}.note{font-size:.875rem;margin-top:16px}.details{display:block;margin-top:6px}.sound-status{font-size:.875rem;min-height:1.5em}.video-input{display:none}@media(max-width:750px){.layout{grid-template-columns:1fr}.control{gap:10px}.stage{aspect-ratio:16/10}.count{font-size:84px}}@media(max-width:395px){main{padding:15px}.control{padding:16px}}
-.target-line,.tally,.volume-row{display:flex;align-items:center;justify-content:space-between;gap:10px}.target-line input{width:82px;padding:8px 10px;border-radius:8px;border:1px solid #526156;color:inherit;background:#29342d;font:inherit}.target-line{color:var(--muted)}.tally{justify-content:flex-start;align-items:baseline;gap:16px}.tally span{color:var(--muted);font-size:25px;font-variant-numeric:tabular-nums}.status[data-kind="cue"]{color:#ffcd94}.status[data-kind="goal"]{color:var(--lime);font-weight:650}progress{appearance:none;width:100%;height:7px;overflow:hidden;border:0;border-radius:10px;background:#34413a}progress::-webkit-progress-bar{background:#34413a}progress::-webkit-progress-value{background:var(--lime)}progress::-moz-progress-bar{background:var(--lime)}.music-option,.volume-row{font-size:.875rem;color:var(--muted)}.music-option input,.volume-row input{accent-color:var(--lime)}.volume-row input{width:54%}
-</style>
+<link rel="stylesheet" href="./app.css">
 </head>
 <body>
 <main>
-  <header><h1>壶铃摆动计数器</h1><p class="muted">侧身站在镜头前，完成一组双手壶铃摆动。</p></header>
-  <div class="layout">
-    <div class="stage" id="stage">
-      <video id="feed" playsinline muted aria-label="动作画面"></video>
-      <canvas id="overlay" aria-hidden="true"></canvas>
-      <p class="placeholder muted">让镜头拍到全身，并留出双手前摆的空间。</p>
-    </div>
-    <section class="control" aria-label="计数和控制">
-      <div class="target-line"><label for="target">目标次数</label><input id="target" type="number" min="1" max="50" step="1" value="15" inputmode="numeric" required></div>
-      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15</span></div>
-      <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
-      <p id="status" class="status" role="status">设定目标后，打开摄像头或选择录像。</p>
-      <div class="actions">
-        <button id="camera" class="primary">打开摄像头</button><button id="stop" disabled>停止</button>
+  <header><h1>壶铃训练教练</h1><p>双手摆动 · 目标计数与动作反馈</p></header>
+  <div class="workspace">
+    <section class="card preview" aria-labelledby="previewTitle">
+      <div class="card-head"><h2 id="previewTitle">训练画面</h2><span id="source" class="source">摄像头关闭</span></div>
+      <div class="stage" id="stage" data-state="idle">
+        <video id="feed" playsinline muted aria-label="动作画面"></video>
+        <canvas id="overlay" aria-hidden="true"></canvas>
+        <div class="guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div class="empty"><strong>侧身，全身入镜</strong><span>镜头与髋部齐高，前方留出摆动空间。</span></div>
+        <output id="tracking" class="tracking" data-tone="neutral" aria-live="off">等待开启</output>
       </div>
-      <div class="actions"><button id="file">选择录像</button><button id="reset">归零</button></div>
-      <input id="videoFile" type="file" accept="video/*,.mov,.mp4,.webm" class="video-input">
-      <div class="options"><select id="sound" aria-label="教练语音"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound">试听</button></div>
-      <label class="music-option"><input id="music" type="checkbox" checked> 训练音乐</label>
-      <label class="volume-row" for="musicVolume">音乐音量<input id="musicVolume" type="range" min="0" max="100" value="35"></label>
-      <p class="sound-status muted" id="soundStatus" role="status"></p>
+      <div class="command-bar">
+        <button id="camera" class="primary">打开摄像头</button>
+        <button id="stop" disabled>停止</button>
+        <button id="file">选择录像</button>
+        <input id="videoFile" type="file" accept="video/*,.mov,.mp4,.webm" hidden>
+      </div>
+      <p class="privacy">摄像头和录像画面仅在此浏览器处理。</p>
+    </section>
+
+    <section class="card workout" aria-labelledby="workoutTitle">
+      <div class="card-head"><h2 id="workoutTitle">本组训练</h2><button id="reset" class="quiet">归零</button></div>
+      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15 次</span></div>
+      <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
+      <label class="target-line" for="target"><span>目标次数</span><input id="target" type="number" min="1" max="50" step="1" value="15" inputmode="numeric" required></label>
+      <div class="feedback"><p id="status" role="status">设定目标后，打开摄像头或选择录像。</p></div>
+    </section>
+
+    <section class="card settings" aria-labelledby="settingsTitle">
+      <div class="card-head"><h2 id="settingsTitle">设备与声音</h2></div>
+      <div class="setting"><label for="facing">摄像头</label><select id="facing"><option value="user">前置优先</option><option value="environment">后置优先</option></select></div>
+      <div class="setting"><label for="sound">教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound">试听</button></div></div>
+      <div class="setting"><label for="music">训练音乐</label><input id="music" type="checkbox" checked></div>
+      <div class="setting"><label for="musicVolume">音乐音量</label><input id="musicVolume" type="range" min="0" max="100" value="35"></div>
+      <p class="sound-status" id="soundStatus" role="status"></p>
     </section>
   </div>
-  <p class="note muted">将设备固定在约髋部高度，侧面全身入镜。反馈依据画面可见的髋部、躯干和手腕动作。<span class="details">摄像头和录像画面只在当前浏览器处理。首次加载姿态模型需要联网。</span></p>
 </main>
-<script type="module">
-import { SwingCoach, readPose } from './coach.mjs';
-import { TrainingAudio, cues } from './sound.mjs';
-
-const byId = (id) => document.getElementById(id);
-const video = byId('feed');
-const canvas = byId('overlay');
-const ctx = canvas.getContext('2d');
-const inferenceFrame = document.createElement('canvas');
-const inferenceContext = inferenceFrame.getContext('2d', { alpha: false });
-
-function poseFrame() {
-  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-  if (scale === 1 || !inferenceContext) return video;
-  const width = Math.round(video.videoWidth * scale);
-  const height = Math.round(video.videoHeight * scale);
-  if (inferenceFrame.width !== width || inferenceFrame.height !== height) {
-    inferenceFrame.width = width;
-    inferenceFrame.height = height;
-  }
-  inferenceContext.drawImage(video, 0, 0, width, height);
-  return inferenceFrame;
-}
-const coach = new SwingCoach();
-const status = byId('status');
-const soundStatus = byId('soundStatus');
-const mode = byId('sound');
-const target = byId('target');
-const music = byId('music');
-const volume = byId('musicVolume');
-const audio = new TrainingAudio((message) => {
-  if (mode.value === 'zh' || mode.value === 'en') soundStatus.textContent = message;
-});
-let activeGoal = Number(target.value);
-let current = null;
-let detectorPromise;
-
-function phase(message, kind = '') {
-  if (status.textContent !== message) status.textContent = message;
-  if (status.dataset.kind !== kind) status.dataset.kind = kind;
-}
-
-function renderCount() {
-  byId('count').value = coach.count;
-  byId('goalLabel').textContent = `/ ${activeGoal}`;
-  byId('progress').max = activeGoal;
-  byId('progress').value = coach.count;
-}
-
-function syncMusic() {
-  audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
-}
-
-function showOutcome(session, result, sampleTime) {
-  if (result.type === 'angle') {
-    const message = '请转到身体侧面。';
-    session.feedback = { message, until: sampleTime + 900 };
-    phase(message);
-    return;
-  }
-  if (result.type === 'cue') {
-    const [message] = cues[result.cue];
-    session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
-    phase(message, 'cue');
-    if (sampleTime - (session.lastCueAt ?? -Infinity) >= 2600) {
-      audio.announce([result.cue], mode.value);
-      session.lastCueAt = sampleTime;
-    }
-    return;
-  }
-  renderCount();
-  const count = result.count;
-  if (count >= activeGoal) {
-    audio.announce([String(count), 'done'], mode.value, true);
-    stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
-    return;
-  }
-  const keys = [String(count)];
-  if (count === activeGoal - 1) keys.push('final');
-  else if (activeGoal >= 6 && count === Math.ceil(activeGoal / 2)) keys.push('halfway');
-  audio.announce(keys, mode.value, true);
-  session.feedback = { message: '已计数。', until: sampleTime + 500 };
-  phase('已计数。');
-}
-
-async function getDetector() {
-  detectorPromise ??= (async () => {
-    const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
-    const { FilesetResolver, PoseLandmarker } = await import(`${base}/vision_bundle.mjs`);
-    const fileset = await FilesetResolver.forVisionTasks(`${base}/wasm`);
-    return PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task', delegate: 'CPU' },
-      runningMode: 'VIDEO', numPoses: 1,
-      minPoseDetectionConfidence: .52, minPosePresenceConfidence: .52, minTrackingConfidence: .53
-    });
-  })().catch((error) => { detectorPromise = null; throw error; });
-  return detectorPromise;
-}
-
-function drawPose(pose) {
-  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-  }
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!pose?.sideways) return;
-  const { points } = pose;
-  ctx.strokeStyle = '#d0f77f';
-  ctx.fillStyle = '#d0f77f';
-  ctx.lineWidth = Math.max(2, canvas.height / 180);
-  ctx.lineCap = 'round';
-  for (const [from, to] of [[0, 1], [1, 2], [0, 3], [3, 4], [4, 5]]) {
-    if (points[from].visibility < .46 || points[to].visibility < .46) continue;
-    ctx.beginPath();
-    ctx.moveTo(points[from].x, points[from].y);
-    ctx.lineTo(points[to].x, points[to].y);
-    ctx.stroke();
-  }
-  for (const point of points) {
-    if (point.visibility < .46) continue;
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, ctx.lineWidth * 1.45, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {}) {
-  if (current) {
-    const session = current;
-    current = null;
-    if (session.frame !== undefined) {
-      if (session.videoCallback) video.cancelVideoFrameCallback(session.frame);
-      else cancelAnimationFrame(session.frame);
-    }
-    session.stream?.getTracks().forEach((track) => track.stop());
-    video.pause();
-    video.onended = null;
-    video.onerror = null;
-    if (!keepFrame) {
-      video.srcObject = null;
-      video.removeAttribute('src');
-      video.load();
-    }
-    if (session.url) URL.revokeObjectURL(session.url);
-  }
-  if (!keepFrame) {
-    byId('stage').classList.remove('active');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-  }
-  if (!keepVoice) audio.cancelVoice();
-  syncMusic();
-  coach.clearCycle();
-  byId('stop').disabled = true;
-  byId('camera').disabled = false;
-  byId('file').disabled = false;
-  target.disabled = false;
-  phase(message, kind);
-}
-
-async function start(file) {
-  if (!target.reportValidity()) return;
-  stop('正在准备画面…');
-  activeGoal = Number(target.value);
-  coach.count = 0;
-  renderCount();
-  target.disabled = true;
-  const session = { side: null, videoCallback: typeof video.requestVideoFrameCallback === 'function' };
-  current = session;
-  byId('stop').disabled = false;
-  byId('camera').disabled = true;
-  byId('file').disabled = true;
-
-  try {
-    if (file) {
-      session.url = URL.createObjectURL(file);
-      video.src = session.url;
-      video.preload = 'auto';
-    } else {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
-      phase('请允许浏览器使用摄像头。');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }, audio: false });
-      if (current !== session) { stream.getTracks().forEach((track) => track.stop()); return; }
-      session.stream = stream;
-      video.srcObject = stream;
-      stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
-        if (current === session) stop('摄像头已断开。');
-      }, { once: true }));
-    }
-
-    video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。'); };
-    phase('正在加载姿态模型…');
-    const detector = await getDetector();
-    if (current !== session) return;
-    await video.play();
-    if (current !== session) return;
-    byId('stage').classList.add('active');
-    session.running = true;
-    syncMusic();
-    phase('等待识别人体姿态…');
-    video.onended = () => { if (current === session) stop(`录像结束。本组 ${coach.count} 次。`, { keepFrame: true, keepVoice: true }); };
-    const schedule = () => {
-      session.frame = session.videoCallback ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame);
-    };
-    const frame = (now, info) => {
-      if (current !== session) return;
-      const mediaTime = info?.mediaTime ?? video.currentTime;
-      if (video.readyState >= 2 && mediaTime !== session.previousTime) {
-        session.previousTime = mediaTime;
-        try {
-          const sampleTime = mediaTime * 1000;
-          const { landmarks } = detector.detectForVideo(poseFrame(), now);
-          const pose = readPose(landmarks[0], video.videoWidth, video.videoHeight, session.side);
-          session.side = pose?.side ?? null;
-          drawPose(pose);
-          const outcome = coach.update(pose, sampleTime);
-          if (outcome) showOutcome(session, outcome, sampleTime);
-          else if (session.feedback?.until >= sampleTime) phase(session.feedback.message, session.feedback.kind);
-          else if (!pose) phase('未看清身体关键点，请让全身入镜。');
-          else if (!pose.sideways) phase('请转到身体侧面。');
-          else phase('等待下一次摆动。');
-          if (current !== session) return;
-        } catch (error) {
-          console.error(error);
-          stop('姿态识别中断。请重新打开画面。');
-          return;
-        }
-      }
-      schedule();
-    };
-    schedule();
-  } catch (error) {
-    if (current !== session) return;
-    console.error(error);
-    const messages = {
-      NotAllowedError: '浏览器未允许播放或使用摄像头。请检查权限后重试。',
-      NotFoundError: '没有检测到摄像头，可以选择本地录像。',
-      NotReadableError: '摄像头可能被其他程序占用。',
-      NotSupportedError: '无法播放录像，请尝试 MP4 或 WebM。'
-    };
-    stop(error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。' : (messages[error.name] ?? '无法启动姿态识别，请检查网络后重试。'));
-  }
-}
-
-byId('camera').onclick = () => { audio.unlock(mode.value); void start(); };
-byId('file').onclick = () => {
-  if (!target.reportValidity()) return;
-  audio.unlock(mode.value);
-  byId('videoFile').click();
-};
-byId('videoFile').onchange = (event) => {
-  const [file] = event.target.files;
-  event.target.value = '';
-  if (file) void start(file);
-};
-byId('stop').onclick = () => stop('已停止，保留本组次数。');
-byId('reset').onclick = () => {
-  coach.count = 0;
-  coach.clearCycle();
-  if (current) current.feedback = null;
-  renderCount();
-  audio.cancelVoice();
-  if (!current) phase('已归零。打开摄像头或选择录像。');
-};
-target.oninput = () => {
-  if (!target.validity.valid) return;
-  activeGoal = Number(target.value);
-  coach.count = 0;
-  renderCount();
-};
-mode.onchange = () => {
-  audio.cancelVoice();
-  soundStatus.textContent = '';
-  audio.unlock(mode.value);
-  byId('testSound').disabled = mode.value === 'off';
-};
-byId('testSound').onclick = () => {
-  audio.unlock(mode.value);
-  const played = audio.announce(['3'], mode.value, true);
-  soundStatus.textContent = played ? '正在试听教练语音。' :
-    mode.value === 'beep' ? '正在试听提示音。' :
-    audio.packs.get(mode.value)?.failed ? '教练语音暂不可用，已启用提示音。' : '正在加载教练语音，当前播放提示音。';
-};
-music.onchange = syncMusic;
-volume.oninput = syncMusic;
-window.addEventListener('pagehide', () => stop('已停止。'));
-</script>
+<script type="module" src="./app.mjs"></script>
 </body>
 </html>
 

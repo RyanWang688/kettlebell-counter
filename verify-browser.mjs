@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
 
-const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg' };
+const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.css': 'text/css', '.js': 'text/javascript' };
 const server = createServer(async (request, response) => {
   const route = request.url === '/' ? '/index.html' : request.url;
   try {
@@ -38,6 +38,15 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port);
   assert.equal(await page.title(), '壶铃摆动计数器');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  for (const viewport of [{width:320,height:720},{width:390,height:844},{width:1440,height:900}]) {
+    await page.setViewportSize(viewport);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const button = await page.locator('#camera').boundingBox();
+    assert.ok(button.y + button.height <= viewport.height, 'camera action is visible in the initial viewport');
+    assert.ok(button.height >= 42);
+    if (viewport.width !== 320) await page.screenshot({path: '/tmp/ux-' + viewport.width + '.png', fullPage: true});
+  }
+  await page.setViewportSize({width:390,height:844});
   await page.evaluate(() => {
     window.coachEvents = { rhythm: 0, voice: 0, feedback: [], gains: [] };
     const oscillatorStart = OscillatorNode.prototype.start;
@@ -98,7 +107,7 @@ try {
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
-    if (['side','mirror','second'].includes(name) && goal === 15 && count !== 5) {
+    if (['side','mirror','second','dark','portrait'].includes(name) && goal === 15 && count !== 5) {
       console.log('POSE DEBUG', JSON.stringify(await page.evaluate(() => window.poseDebug.filter((_, i) => i % 2 === 0))));
     }
     return { count, events };
@@ -120,6 +129,8 @@ try {
   assert.equal((await playback('side', 15)).count, 5);
   assert.equal((await playback('mirror', 15)).count, 5);
   assert.equal((await playback('second', 15)).count, 5);
+  assert.equal((await playback('dark', 15)).count, 5);
+  assert.equal((await playback('portrait', 15)).count, 5);
   const front = await playback('front', 15);
   assert.equal(front.count, 0);
   assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
@@ -135,6 +146,21 @@ try {
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
   await page.locator('#reset').click();
   assert.equal(await page.locator('#count').textContent(), '0');
+  const ux = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });
+  await ux.route('**/vision.mjs', (route) => route.fulfill({ contentType:'text/javascript', body: `
+    export const bounded = (p) => p;
+    export const startPoseEngine = async () => {
+      await new Promise(r=>setTimeout(r,3500));
+      return {sample:()=>undefined,close(){}};
+    };`
+  }));
+  await ux.goto('http://127.0.0.1:' + server.address().port);
+  await ux.locator('#camera').click();
+  await ux.locator('#stage.active').waitFor();
+  assert.equal(await ux.locator('#tracking').textContent(), '正在加载识别');
+  await ux.locator('#stop').click();
+  assert.equal(await ux.evaluate(() => document.querySelector('video').srcObject), null);
+  await ux.close();
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

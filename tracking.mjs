@@ -43,7 +43,12 @@ export class PoseTracker {
     if (usable(far[0], .29) && usable(far[3], .30)) {
       const shoulderSpread = Math.abs(shoulder.x - far[0].x * width) / torso;
       const hipSpread = Math.abs(hip.x - far[3].x * width) / torso;
-      this.angleVotes.push([time, shoulderSpread > .76 && hipSpread > .54]);
+      const shoulderDepth = Math.abs(near[0].z - far[0].z) * width / torso;
+      const hipDepth = Math.abs(near[3].z - far[3].z) * width / torso;
+      const sameDepth = shoulderDepth < shoulderSpread * .62 && hipDepth < hipSpread * .72;
+      const wideProfile = shoulderSpread > .64 && hipSpread > .39;
+      const shallowDepth = sameDepth && shoulderSpread > .51 && hipSpread > .32;
+      this.angleVotes.push([time, wideProfile || shallowDepth]);
     }
     this.angleVotes = this.angleVotes.filter(([at]) => time - at < 220);
     const front = this.angleVotes.length >= 2 && this.angleVotes.filter(([, forward]) => forward).length / this.angleVotes.length >= .55;

@@ -61,3 +61,15 @@ test('cannot complete a swing using an unobserved wrist', () => {
   assert.equal(coach.update({ sideways: true, reach: .94, height: .7, wristObserved: true }, 310), null);
   assert.equal(coach.count, 0);
 });
+
+test('rejects a front view whose full-body landmarks have shallow relative depth', () => {
+  const tracker = new PoseTracker();
+  const points = sideView();
+  for (const index of [11, 12, 23, 24]) points[index].z = 0.01;
+  points[11].x = .43;
+  points[12].x = .57;
+  points[23].x = .45;
+  points[24].x = .55;
+  tracker.sample(points, 640, 480, 0);
+  assert.equal(tracker.sample(points, 640, 480, 50).reason, 'angle');
+});

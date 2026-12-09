@@ -195,6 +195,7 @@ try {
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
   assert.equal(await page.locator('#progress').getAttribute('value'), '3');
 
+  await returnToSetup();
   await page.locator('#music').uncheck();
   assert.equal((await playback('side', 15)).count, 5);
   assert.equal((await playback('mirror', 15)).count, 5);

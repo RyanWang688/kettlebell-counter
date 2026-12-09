@@ -268,7 +268,7 @@ async function start(file) {
     }
 
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
-    const engineRequest = getEngine({ compatibility: directCamera, quality: directCamera ? 'full' : 'lite' });
+    const engineRequest = getEngine({ compatibility: mobileCamera, quality: mobileCamera ? 'full' : 'lite' });
     void engineRequest.catch(() => {});
     phase('正在加载姿态模型…');
     indicator('loading', '正在加载识别');

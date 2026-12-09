@@ -24,21 +24,35 @@ jobs:
           python-version: '3.11'
       - name: Check swing recognition with controlled landmark sequences
         run: node --test coach.test.mjs
-      - name: Install coach voice and browser runtime
+      - name: Restore bilingual coach audio
+        id: coach-audio
+        uses: actions/cache/restore@v4
+        with:
+          path: dist/audio
+          key: kokoro-audio-v1-${{ hashFiles('build_audio.py', 'sound.mjs') }}
+      - name: Install media and browser tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
-          python -m pip install 'torch==2.7.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'kokoro==0.9.4' 'misaki[zh]'
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium
-      - name: Render the public site and bilingual coach voice
+      - name: Render bilingual coach voice
+        if: steps.coach-audio.outputs.cache-hit != 'true'
         run: |
-          mkdir -p dist/audio
-          cp index.html coach.mjs sound.mjs dist/
-          touch dist/.nojekyll
+          python -m pip install 'torch==2.7.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' 'misaki[zh]'
           phrases="$(node --input-type=module -e "import {cues} from './sound.mjs'; console.log(JSON.stringify(cues))")"
           python build_audio.py "$phrases" dist/audio
+      - name: Cache rendered voice for the verified production build
+        if: steps.coach-audio.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: dist/audio
+          key: ${{ steps.coach-audio.outputs.cache-primary-key }}
+      - name: Assemble public site
+        run: |
+          cp index.html coach.mjs sound.mjs dist/
+          touch dist/.nojekyll
       - name: Collect public reference footage
         run: |
           for view in side front; do
@@ -49,7 +63,7 @@ jobs:
           done
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf hflip -an /tmp/swing-mirror.mp4
-          ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t .66 -an /tmp/swing-incomplete.mp4
+          ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t 0.66 -an /tmp/swing-incomplete.mp4
       - name: Verify the release build with real pose inference, video, and audio
         run: node verify-browser.mjs
       - uses: actions/upload-pages-artifact@v3

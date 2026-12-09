@@ -30,7 +30,7 @@ try {
   assert.equal(await page.title(), '壶铃摆动计数器');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.evaluate(() => {
-    window.coachEvents = { rhythm: 0, voice: 0, feedback: [] };
+    window.coachEvents = { rhythm: 0, voice: 0, feedback: [], gains: [] };
     const oscillatorStart = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...arguments_) {
       window.coachEvents.rhythm++;
@@ -40,6 +40,11 @@ try {
     AudioBufferSourceNode.prototype.start = function (...arguments_) {
       window.coachEvents.voice++;
       return voiceStart.apply(this, arguments_);
+    };
+    const setGain = AudioParam.prototype.setTargetAtTime;
+    AudioParam.prototype.setTargetAtTime = function (value, ...arguments_) {
+      window.coachEvents.gains.push(value);
+      return setGain.call(this, value, ...arguments_);
     };
     const status = document.querySelector('#status');
     new MutationObserver(() => {
@@ -87,10 +92,13 @@ try {
     return { count, events };
   };
 
+  const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   const target = await playback('side', 3);
   assert.equal(target.count, 3);
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(target.events.rhythm > 5);
+  assert.ok(target.events.voice - voicesBeforeSession >= 5, 'three numbered clips plus final and completion cues');
+  assert.ok(target.events.gains.some((gain) => Math.abs(gain - .35 * .62 * .28) < .001), 'music ducks under speech');
   const endRhythm = await page.evaluate(() => window.coachEvents.rhythm);
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);

@@ -17,7 +17,7 @@ h1, h2, p { margin: 0; }
 h1 { font-size: clamp(29px, 4vw, 47px); letter-spacing: -.04em; line-height: 1.12; }
 header p { color: var(--muted); margin-top: 10px; font-size: .9375rem; }
 h2 { font-size: 1rem; font-weight: 650; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(305px, 1fr); grid-template-areas: "preview workout" "preview settings"; align-items: start; gap: 16px; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(305px, 1fr); grid-template-areas: "preview workout" "preview settings"; grid-template-rows: auto 1fr; align-items: start; gap: 16px; }
 .card { min-width: 0; border: 1px solid var(--border); background: var(--surface); border-radius: 18px; padding: 18px; }
 .preview { grid-area: preview; }
 .workout { grid-area: workout; }
@@ -27,7 +27,7 @@ h2 { font-size: 1rem; font-weight: 650; }
 .stage { position: relative; isolation: isolate; aspect-ratio: 4/3; overflow: hidden; display: grid; place-items: center; background: #090f17; border: 1px solid #253345; border-radius: 12px; }
 .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; visibility: hidden; }
 .stage.active video, .stage.active canvas { visibility: visible; }
-.stage .empty { max-width: 260px; padding: 15px; text-align: center; display: grid; gap: 9px; color: var(--muted); }
+.stage .empty { max-width: 285px; padding: 15px; text-align: center; display: grid; gap: 9px; color: var(--muted); }
 .empty strong { font-size: 1.075rem; color: #edf4ff; }
 .empty span { font-size: .875rem; line-height: 1.5; }
 .stage.active .empty { display: none; }
@@ -73,7 +73,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .sound-status { color: var(--muted); font-size: .8125rem; }
 .sound-status:not(:empty) { margin-top: 8px; }
 @media (max-width: 760px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "workout" "preview" "settings"; gap: 12px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "workout" "preview" "settings"; grid-template-rows: auto auto auto; gap: 12px; }
   .card { padding: 13px; border-radius: 14px; }
   .stage { aspect-ratio: 16/10; }
   .workout { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 13px; }

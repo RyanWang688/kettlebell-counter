@@ -98,7 +98,7 @@ const messages = {
   angle: ['请转身', '请转到身体侧面。'],
   recovering: ['正在恢复追踪', '手腕短暂被遮挡，保持侧身，网页会自动恢复。'],
   partial: ['追踪中 · 下肢少量遮挡', '已识别肩、髋和双手。能拍到膝盖时，动作反馈会更完整。'],
-  ready: ['追踪正常', '可以开始摆动。']
+  ready: ['追踪正常', '保持侧身，可以开始摆动。']
 };
 
 function indicator(state, label, tone = 'neutral') {
@@ -342,12 +342,21 @@ mode.onchange = () => {
   audio.unlock(mode.value);
   byId('testSound').disabled = mode.value === 'off';
 };
-byId('testSound').onclick = () => {
-  audio.unlock(mode.value);
-  const played = audio.announce(['3'], mode.value, true);
-  soundStatus.textContent = played ? '正在试听教练语音。' :
-    mode.value === 'beep' ? '正在试听提示音。' :
-    audio.packs.get(mode.value)?.failed ? '教练语音暂不可用，已启用提示音。' : '正在加载教练语音，当前播放提示音。';
+byId('testSound').onclick = async () => {
+  const language = mode.value;
+  const session = current;
+  const button = byId('testSound');
+  button.disabled = true;
+  soundStatus.textContent = '正在准备试听…';
+  try {
+    await audio.unlock(language);
+    if (language !== mode.value || session !== current) return;
+    const played = audio.announce(['3'], language, true);
+    soundStatus.textContent = played ? '正在试听教练语音。' :
+      language === 'beep' ? '正在试听提示音。' : '教练语音暂不可用，已启用提示音。';
+  } finally {
+    button.disabled = mode.value === 'off';
+  }
 };
 music.onchange = syncMusic;
 volume.oninput = syncMusic;

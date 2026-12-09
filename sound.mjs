@@ -28,14 +28,14 @@ export class TrainingAudio {
       this.music.connect(this.context.destination);
     }
     void this.context.resume().catch(() => {});
-    if (language === 'zh' || language === 'en') this.loadPack(language);
+    if (language === 'zh' || language === 'en') return this.loadPack(language);
   }
 
   loadPack(language) {
-    if (this.packs.has(language)) return;
+    if (this.packs.has(language)) return this.packs.get(language).ready;
     const entry = {};
     this.packs.set(language, entry);
-    Promise.all([
+    entry.ready = Promise.all([
       fetch(`./audio/${language}.json`).then((response) => {
         if (!response.ok) throw new Error('Missing voice index');
         return response.json();
@@ -52,6 +52,7 @@ export class TrainingAudio {
       entry.failed = true;
       this.report('教练语音暂不可用，已启用提示音。');
     });
+    return entry.ready;
   }
 
   tone(frequency, endFrequency, time, duration, volume, destination, waveform = 'sine') {

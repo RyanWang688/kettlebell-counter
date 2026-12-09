@@ -113,9 +113,15 @@ try {
     return { count, events };
   };
 
+  const pack = await page.evaluate(async () => {
+    const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh.mp3').then(r=>r.arrayBuffer())]);
+    return { entries: Object.keys(index).length, bytes: bytes.byteLength };
+  });
+  if (process.env.REQUIRE_QWEN === '1') assert.equal(pack.bytes, 466221, 'published voice is the verified Qwen pack');
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   const target = await playback('side', 3);
   assert.equal(target.count, 3);
+  console.log('ENGINE', await page.locator('#stage').getAttribute('data-engine'), await page.locator('#stage').getAttribute('data-model'));
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(target.events.rhythm > 5);
   assert.ok(target.events.voice - voicesBeforeSession >= 5, 'three numbered clips plus final and completion cues');

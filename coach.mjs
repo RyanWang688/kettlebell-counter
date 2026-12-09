@@ -25,7 +25,8 @@ export class SwingCoach {
     this.lastFrame = now;
     if (!this.attempt) {
       this.setupSince = pose.setup ? this.setupSince ?? now : null;
-      if (this.setupSince !== null && now - this.setupSince >= 20) {
+      const observedBackswing = pose.bottom && pose.wristObserved === true && pose.lean >= 29;
+      if (observedBackswing || (this.setupSince !== null && now - this.setupSince >= 20)) {
         this.attempt = {
           bottomAt: now, hinge: pose.bottom, peak: Infinity, partial: Boolean(pose.partial),
           peakAt: now, topSince: null, extension: false

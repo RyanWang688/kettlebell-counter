@@ -104,3 +104,15 @@ test('restores padded model coordinates and excludes landmarks inferred outside 
   assert.equal(result.pose.points[4], null);
 });
 
+
+test('reacquires from one observed backswing frame after the wrist returns', () => {
+  const coach = new SwingCoach();
+  coach.update(null, 100);
+  const bottom = { sideways:true, bottom:true, setup:true, partial:true, wristObserved:true, lean:34, reach:.32, height:1.31 };
+  const top = { sideways:true, upright:true, partial:true, wristObserved:true, reach:1.12, height:.10 };
+  assert.equal(coach.update(bottom, 130), null);
+  assert.equal(coach.update(top, 290), null);
+  assert.equal(coach.update(top, 335), null);
+  assert.equal(coach.update({ ...top, height: .42 }, 410)?.type, 'rep');
+  assert.equal(coach.count, 1);
+});

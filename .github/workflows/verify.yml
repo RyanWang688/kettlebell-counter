@@ -1,109 +1,75 @@
-name: Verify counter before release
+name: Verify and publish training coach
 on:
   push:
+    branches: [main, training-coach]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  browser-test:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_XET: '1'
+      OMP_NUM_THREADS: '2'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install Chromium and collect real swing clips
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Check swing recognition with controlled landmark sequences
+        run: node --test coach.test.mjs
+      - name: Install coach voice and browser runtime
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
+          python -m pip install 'torch==2.7.1' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'kokoro==0.9.4' 'misaki[zh]'
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Render the public site and bilingual coach voice
+        run: |
+          mkdir -p dist/audio
+          cp index.html coach.mjs sound.mjs dist/
+          touch dist/.nojekyll
+          phrases="$(node --input-type=module -e "import {cues} from './sound.mjs'; console.log(JSON.stringify(cues))")"
+          python build_audio.py "$phrases" dist/audio
+      - name: Collect public reference footage
+        run: |
           for view in side front; do
             name="male-Kettlebells-kettlebell-swing-${view}.mp4"
             curl -fLsS --max-time 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36' -e 'https://musclewiki.com/exercise/kettlebell-swing' "https://musclewiki.com/api-next/videos/$name" -o "/tmp/swing-${view}.mp4" ||
             curl -fLsS --max-time 20 -e 'https://musclewiki.com/' "https://media.musclewiki.com/media/uploads/videos/branded/$name" -o "/tmp/swing-${view}.mp4"
             ffprobe -v error -show_entries format=duration "/tmp/swing-${view}.mp4"
           done
-          ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
-      - name: Verify real video inference and browser controls
-        run: |
-          node --input-type=module <<'JS'
-          import assert from 'node:assert/strict';
-          import { createServer } from 'node:http';
-          import { readFile } from 'node:fs/promises';
-          import { chromium } from 'playwright';
+          ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
+          ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf hflip -an /tmp/swing-mirror.mp4
+          ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t .66 -an /tmp/swing-incomplete.mp4
+      - name: Verify the release build with real pose inference, video, and audio
+        run: node verify-browser.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
 
-          const html = await readFile('index.html');
-          const server = createServer((req, res) => {
-            res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
-            res.end(html);
-          });
-          await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-          const browser = await chromium.launch({channel: 'chromium', args: [
-            '--use-fake-device-for-media-stream',
-            '--use-fake-ui-for-media-stream',
-            '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m'
-          ]});
-          try {
-            const context = await browser.newContext({permissions: ['camera'], viewport: {width: 390, height: 844}});
-            const page = await context.newPage();
-            page.on('console', message => {
-              if (message.type() === 'error') console.log('Browser:', message.text());
-            });
-            page.on('pageerror', error => console.log('Page exception:', error.message));
-            await page.goto('http://127.0.0.1:' + server.address().port);
-            assert.equal(await page.title(), '壶铃摆动计数器');
-            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-            await page.evaluate(() => {
-              window.testBeeps = 0;
-              const start = OscillatorNode.prototype.start;
-              OscillatorNode.prototype.start = function (...args) {
-                window.testBeeps++;
-                return start.apply(this, args);
-              };
-              window.repTimes = [];
-              new MutationObserver(() => {
-                const count = Number(document.querySelector('#count').value);
-                if (count) window.repTimes.push([count, document.querySelector('video').currentTime]);
-              }).observe(document.querySelector('#count'), {childList:true, characterData:true, subtree:true});
-            });
-            await page.locator('#sound').selectOption('beep');
-            await page.locator('#testSound').click();
-            assert.equal(await page.evaluate(() => window.testBeeps), 1);
-
-            const replay = async (view) => {
-              await page.locator('#reset').click();
-              const chooser = page.waitForEvent('filechooser');
-              await page.locator('#file').click();
-              await (await chooser).setFiles('/tmp/swing-' + view + '.mp4');
-              await page.waitForFunction(() => /录像结束|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 45000 });
-              assert.match(await page.locator('#status').textContent(), /录像结束/);
-              const count = Number(await page.locator('#count').textContent());
-              console.log(view, count, JSON.stringify(await page.evaluate(() => window.repTimes)));
-              return count;
-            };
-
-            const side = await replay('side');
-            assert.equal(side, 5, 'side-view source clip contains five complete swings');
-            assert.equal(await page.evaluate(() => window.testBeeps), side + 1);
-            const front = await replay('front');
-            assert.equal(front, 0, 'front view should not arm a side-view count');
-
-            await page.locator('#reset').click();
-            console.log('Camera devices:', await page.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).map(d => d.kind + ':' + d.label)));
-            await page.locator('#camera').click();
-            await page.waitForFunction(() => document.querySelector('video').srcObject?.active || /没有检测到摄像头/.test(document.querySelector('#status').textContent));
-            assert.equal(await page.evaluate(() => document.querySelector('video').srcObject?.active), true);
-            await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 1, null, { timeout: 25000 });
-            await page.locator('#stop').click();
-            assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
-            await page.locator('#reset').click();
-            assert.equal(await page.locator('#count').textContent(), '0');
-            console.log('PASS: actual MediaPipe assets, file and getUserMedia paths, audible-signal trigger, mobile width, stop and reset');
-          } finally {
-            await browser.close();
-            await new Promise(resolve => server.close(resolve));
-          }
-          JS
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy only the tested artifact
+        id: deployment
+        uses: actions/deploy-pages@v4

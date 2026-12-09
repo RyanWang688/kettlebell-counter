@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+
+const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg' };
+const server = createServer(async (request, response) => {
+  const route = request.url === '/' ? '/index.html' : request.url;
+  try {
+    const body = await readFile(join('dist', route));
+    response.writeHead(200, { 'content-type': mime[extname(route)] + (route.endsWith('.mp3') ? '' : '; charset=utf-8') });
+    response.end(body);
+  } catch {
+    response.writeHead(404).end();
+  }
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const browser = await chromium.launch({ channel: 'chromium', args: [
+  '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+  '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m'
+] });
+
+try {
+  const context = await browser.newContext({ permissions: ['camera'], viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => console.log('Page exception:', error.message));
+  page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
+  await page.goto('http://127.0.0.1:' + server.address().port);
+  assert.equal(await page.title(), '壶铃摆动计数器');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.evaluate(() => {
+    window.coachEvents = { rhythm: 0, voice: 0, feedback: [] };
+    const oscillatorStart = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...arguments_) {
+      window.coachEvents.rhythm++;
+      return oscillatorStart.apply(this, arguments_);
+    };
+    const voiceStart = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...arguments_) {
+      window.coachEvents.voice++;
+      return voiceStart.apply(this, arguments_);
+    };
+    const status = document.querySelector('#status');
+    new MutationObserver(() => {
+      const vid = document.querySelector('#feed');
+      window.coachEvents.feedback.push([Number(vid.currentTime.toFixed(2)), status.textContent]);
+    }).observe(status, { childList: true });
+  });
+
+  await page.locator('#target').fill('0');
+  await page.locator('#camera').click();
+  assert.equal(await page.locator('#target').evaluate((element) => element.validity.valid), false);
+  assert.equal(await page.locator('#stop').isDisabled(), true);
+  await page.locator('#target').fill('15');
+
+  const sampleVoice = async (language) => {
+    await page.locator('#sound').selectOption(language);
+    await page.locator('#testSound').click();
+    const before = await page.evaluate(() => window.coachEvents.voice);
+    await page.waitForFunction(async (language) => {
+      const [{ TrainingAudio }, response] = await Promise.all([import('/sound.mjs'), fetch('/audio/' + language + '.json')]);
+      return Boolean(TrainingAudio && response.ok && Object.keys(await response.json()).length === 57);
+    }, language);
+    for (let n = 0; n < 6; n++) {
+      await page.locator('#testSound').click();
+      if (await page.evaluate(() => window.coachEvents.voice) > before) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.fail('No decoded coach voice played for ' + language);
+  };
+  await sampleVoice('zh');
+  await sampleVoice('en');
+  await page.locator('#sound').selectOption('zh');
+
+  const playback = async (name, goal) => {
+    await page.locator('#target').fill(String(goal));
+    await page.evaluate(() => { window.coachEvents.feedback = []; });
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#file').click();
+    await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
+    await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
+    assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
+    const count = Number(await page.locator('#count').textContent());
+    const events = await page.evaluate(() => window.coachEvents);
+    console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
+    return { count, events };
+  };
+
+  const target = await playback('side', 3);
+  assert.equal(target.count, 3);
+  assert.match(await page.locator('#status').textContent(), /目标达成/);
+  assert.ok(target.events.rhythm > 5);
+  const endRhythm = await page.evaluate(() => window.coachEvents.rhythm);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
+  assert.equal(await page.locator('#progress').getAttribute('value'), '3');
+
+  await page.locator('#music').uncheck();
+  assert.equal((await playback('side', 15)).count, 5);
+  assert.equal((await playback('mirror', 15)).count, 5);
+  assert.equal((await playback('front', 15)).count, 0);
+  assert.equal((await playback('incomplete', 15)).count, 0);
+  assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
+
+  await page.locator('#target').fill('2');
+  await page.locator('#camera').click();
+  await page.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
+  assert.equal(await page.locator('#count').textContent(), '2');
+  assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
+  await page.locator('#reset').click();
+  assert.equal(await page.locator('#count').textContent(), '0');
+  console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
+} finally {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+}

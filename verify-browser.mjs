@@ -32,7 +32,7 @@ try {
     body: coachModule.replace('  update(pose, now) {', `  update(pose, now) {
     window.poseDebug?.push([Math.round(now), pose?.sideways ? [
       Number(pose.setup), Number(pose.bottom), Number(pose.upright),
-      Number(pose.reach.toFixed(2)), Number(pose.height.toFixed(2))
+      Number(pose.reach.toFixed(2)), Number(pose.height.toFixed(2)), Math.round(pose.lean), Math.round(pose.hipAngle)
     ] : pose ? 'front' : null, Number(this.attempt?.peak.toFixed(2)), this.count]);`)
   }));
   await page.goto('http://127.0.0.1:' + server.address().port);

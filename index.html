@@ -45,6 +45,21 @@ const byId = (id) => document.getElementById(id);
 const video = byId('feed');
 const canvas = byId('overlay');
 const ctx = canvas.getContext('2d');
+const inferenceFrame = document.createElement('canvas');
+const inferenceContext = inferenceFrame.getContext('2d', { alpha: false });
+
+function poseFrame() {
+  const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+  if (scale === 1 || !inferenceContext) return video;
+  const width = Math.round(video.videoWidth * scale);
+  const height = Math.round(video.videoHeight * scale);
+  if (inferenceFrame.width !== width || inferenceFrame.height !== height) {
+    inferenceFrame.width = width;
+    inferenceFrame.height = height;
+  }
+  inferenceContext.drawImage(video, 0, 0, width, height);
+  return inferenceFrame;
+}
 const coach = new SwingCoach();
 const status = byId('status');
 const soundStatus = byId('soundStatus');
@@ -226,7 +241,7 @@ async function start(file) {
         session.previousTime = mediaTime;
         try {
           const sampleTime = mediaTime * 1000;
-          const { landmarks } = detector.detectForVideo(video, now);
+          const { landmarks } = detector.detectForVideo(poseFrame(), now);
           const pose = readPose(landmarks[0], video.videoWidth, video.videoHeight, session.side);
           session.side = pose?.side ?? null;
           drawPose(pose);

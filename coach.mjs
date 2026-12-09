@@ -97,9 +97,9 @@ export function readPose(landmarks, width, height, previousSide) {
   const hipAngle = Math.acos(Math.max(-1, Math.min(1, Math.cos(thigh - trunk)))) * 180 / Math.PI;
   const reach = Math.abs(wrist.x - shoulder.x) / torso;
   const handHeight = (wrist.y - shoulder.y) / torso;
-  const bottom = lean >= 27 && hipAngle <= 147 && wrist.y > hip.y - .13 * torso && reach < 1.42;
+  const bottom = lean >= 24 && hipAngle <= 153 && wrist.y > hip.y - .19 * torso && reach < 1.42;
   const setup = bottom || (wrist.y > hip.y - .22 * torso &&
     ((lean >= 18 && hipAngle <= 160 && reach < 1.50) || (reach < .40 && handHeight > .95)));
   const upright = lean <= 23 && hipAngle >= 151;
-  return { points, side, sideways: true, bottom, setup, upright, reach, height: handHeight };
+  return { points, side, sideways: true, bottom, setup, upright, reach, height: handHeight, lean, hipAngle };
 }

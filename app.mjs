@@ -105,6 +105,8 @@ function showOutcome(session, result, sampleTime) {
 }
 
 
+const setup = byId('setup');
+const training = byId('training');
 const stage = byId('stage');
 const source = byId('source');
 const tracking = byId('tracking');
@@ -184,7 +186,18 @@ function drawPose(pose) {
   }
 }
 
+function showTraining(view) {
+  setup.hidden = true;
+  training.hidden = false;
+  training.dataset.workoutView = view;
+  const finished = view === 'summary';
+  byId('summaryActions').hidden = !finished;
+  byId('stop').hidden = finished;
+  (finished ? byId('back') : byId('stop')).focus({ preventScroll: true });
+}
+
 function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {}) {
+  const hadSession = Boolean(current);
   if (current) {
     const session = current;
     current = null;
@@ -217,6 +230,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   target.disabled = false;
   facing.disabled = false;
   phase(message, kind);
+  if (hadSession) showTraining('summary');
 }
 
 function getEngine(options) {
@@ -240,6 +254,7 @@ async function start(file) {
   byId('file').disabled = true;
   source.textContent = file ? '本地录像' : '正在打开摄像头';
   indicator('starting', '正在启动');
+  showTraining('session');
 
   try {
     if (file) {
@@ -412,13 +427,26 @@ byId('videoFile').onchange = (event) => {
   if (file) void start(file);
 };
 byId('stop').onclick = () => stop('已停止，保留本组次数。');
+byId('back').onclick = () => {
+  stop('设定目标后，打开摄像头或选择录像。');
+  training.hidden = true;
+  setup.hidden = false;
+  byId('camera').focus({ preventScroll: true });
+};
+for (const [id, shift] of [['decrease', -1], ['increase', 1]]) {
+  byId(id).onclick = () => {
+    const value = Number.isInteger(target.valueAsNumber) ? target.valueAsNumber : activeGoal;
+    target.value = Math.max(Number(target.min), Math.min(Number(target.max), value + shift));
+    target.dispatchEvent(new Event('input'));
+  };
+}
 byId('reset').onclick = () => {
   coach.count = 0;
   coach.clearCycle();
   if (current) current.feedback = null;
   renderCount();
   audio.cancelVoice();
-  if (!current) phase('已归零。打开摄像头或选择录像。');
+  if (!current) phase('已归零。');
 };
 target.oninput = () => {
   if (!target.validity.valid) return;

@@ -2,53 +2,77 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0d121a">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11130f">
 <title>壶铃摆动计数器</title>
 <link rel="stylesheet" href="./app.css">
 </head>
 <body>
-<main>
-  <header><h1>壶铃训练教练</h1><p>双手摆动 · 目标计数与动作反馈</p></header>
-  <div class="workspace">
-    <section class="card preview" aria-labelledby="previewTitle">
-      <div class="card-head"><h2 id="previewTitle">训练画面</h2><span id="source" class="source">摄像头关闭</span></div>
-      <div class="stage" id="stage" data-state="idle">
-        <video id="feed" playsinline muted aria-label="动作画面"></video>
-        <canvas id="overlay" aria-hidden="true"></canvas>
-        <div class="guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        <div class="empty"><strong>侧身露出肩、髋和手腕</strong><span>至少看得到一只手腕的前后摆动。脚和膝盖可以出画。</span></div>
-        <output id="tracking" class="tracking" data-tone="neutral" aria-live="off">等待开启</output>
+<main id="setup" class="setup" aria-labelledby="setupTitle">
+  <header class="mast">
+    <div class="wordmark"><span class="mark" aria-hidden="true"></span>壶铃训练教练</div>
+    <ol class="steps" aria-label="训练流程">
+      <li aria-current="step">设置</li><li>训练</li>
+    </ol>
+  </header>
+  <div class="setup-grid">
+    <section class="intro">
+      <h1 id="setupTitle">双手壶铃摆动</h1>
+      <p class="intro-copy">设定目标次数，训练时由摄像头计数。</p>
+      <div class="framing">
+        <div class="framing-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><span></span></div>
+        <div><h2>侧身站位</h2><p>让肩、髋和至少一只手腕的前后摆动入镜。膝盖和脚可以出画。</p></div>
       </div>
-      <div class="command-bar">
-        <button id="camera" class="primary">打开摄像头</button>
-        <button id="stop" disabled>停止</button>
-        <button id="file">选择录像</button>
+    </section>
+    <section class="settings" aria-label="训练设置">
+      <div class="goal-setting">
+        <label for="target">目标次数</label>
+        <div class="stepper">
+          <button id="decrease" type="button" aria-label="减少目标次数">−</button>
+          <div class="stepper-value"><input id="target" type="number" min="1" max="50" step="1" value="15" inputmode="numeric" required><span aria-hidden="true">次</span></div>
+          <button id="increase" type="button" aria-label="增加目标次数">＋</button>
+        </div>
+      </div>
+      <div class="settings-list">
+        <div class="setting"><label for="facing">摄像头</label><select id="facing"><option value="user">前置优先</option><option value="environment">后置优先</option></select></div>
+        <div class="setting"><label for="sound">教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound" type="button">试听</button></div></div>
+        <div class="setting music-setting"><label for="music">训练音乐</label><input id="musicVolume" type="range" min="0" max="100" value="35" aria-label="音乐音量"><input id="music" type="checkbox" role="switch" checked></div>
+        <p class="sound-status" id="soundStatus" role="status"></p>
+      </div>
+      <div class="launch">
+        <button id="camera" type="button" class="primary" aria-label="打开摄像头，开始训练">开始训练<span aria-hidden="true">→</span></button>
+        <button id="file" type="button" class="ghost">选择录像</button>
         <input id="videoFile" type="file" accept="video/*,.mov,.mp4,.webm" hidden>
       </div>
       <p class="privacy">摄像头和录像画面仅在此浏览器处理。</p>
     </section>
-
-    <section class="card workout" aria-labelledby="workoutTitle">
-      <div class="card-head"><h2 id="workoutTitle">本组训练</h2><button id="reset" class="quiet">归零</button></div>
-      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15 次</span></div>
-      <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
-      <label class="target-line" for="target"><span>目标次数</span><input id="target" type="number" min="1" max="50" step="1" value="15" inputmode="numeric" required></label>
-      <div class="feedback"><p id="status" role="status">设定目标后，打开摄像头或选择录像。</p></div>
-    </section>
-
-    <section class="card settings" aria-labelledby="settingsTitle">
-      <div class="card-head"><h2 id="settingsTitle">设备与声音</h2></div>
-      <div class="setting"><label for="facing">摄像头</label><select id="facing"><option value="user">前置优先</option><option value="environment">后置优先</option></select></div>
-      <div class="setting"><label for="sound">教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound">试听</button></div></div>
-      <div class="setting"><label for="music">训练音乐</label><input id="music" type="checkbox" checked></div>
-      <div class="setting"><label for="musicVolume">音乐音量</label><input id="musicVolume" type="range" min="0" max="100" value="35"></div>
-      <p class="sound-status" id="soundStatus" role="status"></p>
-    </section>
   </div>
 </main>
+
+<section id="training" class="training" aria-label="训练画面" data-workout-view="session" hidden>
+  <div class="stage" id="stage" data-state="idle">
+    <video id="feed" playsinline muted aria-label="动作画面"></video>
+    <canvas id="overlay" aria-hidden="true"></canvas>
+    <div class="empty">肩、髋和手腕入镜后，可开始摆动。</div>
+    <div class="scrim" aria-hidden="true"></div>
+  </div>
+  <div class="session-top">
+    <div class="score">
+      <span id="source" class="source">摄像头关闭</span>
+      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15 次</span></div>
+      <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
+    </div>
+    <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>
+  </div>
+  <div class="coach-strip">
+    <output id="tracking" class="tracking" data-tone="neutral" aria-live="off">等待开启</output>
+    <p id="status" role="status">设定目标后，打开摄像头或选择录像。</p>
+    <div class="summary-actions" id="summaryActions" hidden>
+      <button id="back" type="button" class="primary">返回设置</button>
+      <button id="reset" type="button" class="ghost">归零</button>
+    </div>
+  </div>
+</section>
 <script type="module" src="./app.mjs"></script>
 </body>
 </html>
-
-

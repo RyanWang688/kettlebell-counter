@@ -123,6 +123,17 @@ try {
     }).observe(status, { childList: true });
   });
 
+  assert.equal(await page.locator('#training').isVisible(), false);
+  await page.locator('#increase').click();
+  assert.equal(await page.locator('#target').inputValue(), '16');
+  await page.locator('#decrease').click();
+  assert.equal(await page.locator('#target').inputValue(), '15');
+
+  const returnToSetup = async () => {
+    if (await page.locator('#back').isVisible()) await page.locator('#back').click();
+    assert.equal(await page.locator('#setup').isVisible(), true);
+  };
+
   await page.locator('#target').fill('0');
   await page.locator('#camera').click();
   assert.equal(await page.locator('#target').evaluate((element) => element.validity.valid), false);
@@ -149,6 +160,7 @@ try {
   await page.locator('#sound').selectOption('zh');
 
   const playback = async (name, goal) => {
+    await returnToSetup();
     await page.locator('#target').fill(String(goal));
     await page.evaluate(() => { window.coachEvents.feedback = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');
@@ -201,6 +213,7 @@ try {
   assert.equal((await playback('incomplete', 15)).count, 0);
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
 
+  await returnToSetup();
   await page.locator('#target').fill('2');
   await page.locator('#camera').click();
   await page.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
@@ -219,9 +232,18 @@ try {
   await ux.goto('http://127.0.0.1:' + server.address().port);
   await ux.locator('#camera').click();
   await ux.locator('#stage.active').waitFor();
+  assert.equal(await ux.locator('#setup').isVisible(), false);
+  const stage = await ux.locator('#stage').boundingBox();
+  assert.deepEqual(stage, { x:0, y:0, width:390, height:844 });
+  assert.equal(await ux.locator('#stop').isVisible(), true);
   assert.equal(await ux.locator('#tracking').textContent(), '正在加载识别');
   await ux.locator('#stop').click();
   assert.equal(await ux.evaluate(() => document.querySelector('video').srcObject), null);
+  assert.equal(await ux.locator('#back').isVisible(), true);
+  await ux.locator('#back').click();
+  assert.equal(await ux.locator('#training').isVisible(), false);
+  assert.equal(await ux.locator('#camera').isVisible(), true);
+  console.log('PASS: setup switches to a viewport-sized camera and returns safely to setup');
   await ux.close();
 
   const recovery = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });

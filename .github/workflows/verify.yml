@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
-          npm install --no-save playwright@1.58.2
+          npm install --no-save playwright@1.58.2 @mediapipe/tasks-vision@0.10.21
           npx playwright install --with-deps chromium
       - name: Render bilingual coach voice
         if: steps.coach-audio.outputs.cache-hit != 'true'
@@ -54,6 +54,13 @@ jobs:
         run: |
           cp index.html app.css app.mjs coach.mjs sound.mjs tracking.mjs vision.mjs pose-worker.js dist/
           if [ -f voice/zh.mp3 ]; then cp voice/zh.mp3 voice/zh.json dist/audio/; fi
+          mkdir -p dist/pose-assets
+          cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
+          cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm
+          for quality in full lite; do
+            model="pose_landmarker_${quality}"
+            curl -fLsS --retry 2 --max-time 55 "https://storage.googleapis.com/mediapipe-models/pose_landmarker/$model/float16/1/$model.task" -o "dist/pose-assets/$model.task"
+          done
           touch dist/.nojekyll
       - name: Collect public reference footage
         run: |

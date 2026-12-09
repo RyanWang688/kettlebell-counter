@@ -213,8 +213,8 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   phase(message, kind);
 }
 
-function getEngine() {
-  enginePromise ??= startPoseEngine().catch((error) => { enginePromise = null; throw error; });
+function getEngine(options) {
+  enginePromise ??= startPoseEngine(options).catch((error) => { enginePromise = null; throw error; });
   return enginePromise;
 }
 
@@ -242,7 +242,11 @@ async function start(file) {
     } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
       phase('等待摄像头授权。请查看浏览器的权限提示。');
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing.value }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }, audio: false });
+      const streamRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing.value }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }, audio: false });
+      const stream = await bounded(streamRequest, 20000, 'camera-permission-timeout').catch((error) => {
+        streamRequest.then((late) => late.getTracks().forEach((track) => track.stop()), () => {});
+        throw error;
+      });
       if (current !== session) { stream.getTracks().forEach((track) => track.stop()); return; }
       session.stream = stream;
       video.srcObject = stream;
@@ -274,9 +278,18 @@ async function start(file) {
     phase('正在寻找身体位置。');
     indicator('body', '寻找身体');
     session.lastResult = performance.now();
+    session.lastCallback = session.lastResult;
     session.watchdog = setInterval(() => {
       if (current !== session) return;
-      const silence = performance.now() - session.lastResult;
+      const now = performance.now();
+      const silence = now - session.lastResult;
+      if (session.switchingEngine) return;
+      if (!session.processing && session.videoCallback && now - session.lastCallback > 1600 && video.readyState >= 2 && video.currentTime !== session.previousTime) {
+        video.cancelVideoFrameCallback(session.frame);
+        session.videoCallback = false;
+        schedule();
+        return;
+      }
       if (silence > 8500) {
         stop(file ? '录像画面没有更新。请重新选择录像。' : '摄像头画面没有更新。请停止占用摄像头的应用后重试。', { kind: 'error' });
       } else if (silence > 2300) {
@@ -292,9 +305,11 @@ async function start(file) {
     };
     const frame = async (now, info) => {
       if (current !== session) return;
+      session.lastCallback = performance.now();
       const mediaTime = info?.mediaTime ?? video.currentTime;
       if (video.readyState >= 2 && mediaTime !== session.previousTime) {
         session.previousTime = mediaTime;
+        session.processing = true;
         try {
           const frameInput = poseFrame(session.padded);
           const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
@@ -318,13 +333,25 @@ async function start(file) {
             return;
           }
           session.recovered = true;
-          phase('正在重新启动姿态识别…');
+          session.switchingEngine = true;
+          indicator('recovering', '正在切换到兼容识别', 'warn');
+          phase('正在切换到兼容识别，已计次数会保留。');
           try {
-            engine = await getEngine();
+            engine = await getEngine({ compatibility: true });
+            if (current !== session) return;
+            stage.dataset.engine = 'compatibility';
+            stage.dataset.model = engine.quality;
+            coach.clearCycle();
+            session.tracker = new PoseTracker();
+            session.lastCallback = performance.now();
+            session.lastResult = session.lastCallback;
+            session.switchingEngine = false;
           } catch {
             if (current === session) stop('姿态识别无法恢复，请重新打开画面。', { kind: 'error' });
             return;
           }
+        } finally {
+          session.processing = false;
         }
       }
       schedule();
@@ -339,7 +366,10 @@ async function start(file) {
       NotReadableError: '无法打开摄像头，请检查是否被其他应用占用。',
       NotSupportedError: '无法播放这段录像。请尝试 MP4 或 WebM。'
     };
-    stop(error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。' : (failures[error.name] ?? (file ? '录像或姿态模型无法加载，请检查网络和视频格式后重试。' : '摄像头或姿态模型无法加载，请检查网络和设备后重试。')), { kind: 'error' });
+    const cause = error.message === 'camera-permission-timeout' ? '等待摄像头授权超时。请检查浏览器的摄像头权限后重试。'
+      : error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。'
+      : failures[error.name] ?? (stage.classList.contains('active') ? '画面已打开，但姿态模型启动失败。刷新页面后重试。' : '无法启动训练，请检查摄像头或录像格式后重试。');
+    stop(cause, { kind: 'error' });
   }
 }
 

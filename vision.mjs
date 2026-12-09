@@ -1,7 +1,4 @@
-const version = '0.10.21';
-const cdn = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${version}`;
-const modelHost = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker';
-
+const assets = new URL('./pose-assets/', import.meta.url);
 export function bounded(promise, duration, message) {
   let timer;
   const deadline = new Promise((_, reject) => {
@@ -10,13 +7,13 @@ export function bounded(promise, duration, message) {
   return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
 }
 
-export async function createPoseModel() {
-  const { FilesetResolver, PoseLandmarker } = await import(`${cdn}/vision_bundle.mjs`);
-  const fileset = await FilesetResolver.forVisionTasks(`${cdn}/wasm`);
-  for (const quality of ['full', 'lite']) {
+export async function createPoseModel(preferredQuality = 'full') {
+  const { FilesetResolver, PoseLandmarker } = await import(new URL('vision_bundle.mjs', assets).href);
+  const fileset = await FilesetResolver.forVisionTasks(new URL('wasm', assets).href);
+  for (const quality of preferredQuality === 'lite' ? ['lite'] : ['full', 'lite']) {
     const family = `pose_landmarker_${quality}`;
     const creating = PoseLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: `${modelHost}/${family}/float16/1/${family}.task`, delegate: 'CPU' },
+      baseOptions: { modelAssetPath: new URL(`${family}.task`, assets).href, delegate: 'CPU' },
       runningMode: 'VIDEO', numPoses: 1,
       minPoseDetectionConfidence: .39, minPosePresenceConfidence: .40, minTrackingConfidence: .41
     });
@@ -29,8 +26,8 @@ export async function createPoseModel() {
   }
 }
 
-export async function startPoseEngine() {
-  if (typeof Worker === 'function' && typeof createImageBitmap === 'function') {
+export async function startPoseEngine({ compatibility = false } = {}) {
+  if (!compatibility && typeof Worker === 'function' && typeof createImageBitmap === 'function') {
     let worker;
     try {
       worker = new Worker(new URL('./pose-worker.js', import.meta.url));
@@ -40,7 +37,13 @@ export async function startPoseEngine() {
         const id = ++sequence;
         return new Promise((resolve, reject) => {
           pending.set(id, { resolve, reject });
-          worker.postMessage({ id, command, frame, time }, frame ? [frame] : []);
+          try {
+            worker.postMessage({ id, command, frame, time }, frame ? [frame] : []);
+          } catch (error) {
+            pending.delete(id);
+            frame?.close();
+            reject(error);
+          }
         });
       };
       worker.onmessage = ({ data }) => {
@@ -66,6 +69,6 @@ export async function startPoseEngine() {
       console.info('Pose worker unavailable, using compatibility mode:', error.message);
     }
   }
-  const { model, quality } = await bounded(createPoseModel(), 23000, 'Pose model unavailable');
+  const { model, quality } = await bounded(createPoseModel('lite'), 16000, 'Pose model unavailable');
   return { quality, background: false, sample: (frame, time) => model.detectForVideo(frame, time).landmarks[0], close: () => model.close() };
 }

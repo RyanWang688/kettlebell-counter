@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright';
 
-const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.css': 'text/css', '.js': 'text/javascript' };
+const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.css': 'text/css', '.js': 'text/javascript' };
 const server = createServer(async (request, response) => {
   const route = request.url === '/' ? '/index.html' : request.url;
   try {
@@ -23,6 +23,7 @@ const browser = await chromium.launch({ channel: 'chromium', args: [
 
 try {
   const context = await browser.newContext({ permissions: ['camera'], viewport: { width: 390, height: 844 } });
+  await context.route(/^https?:\/\/(?!127\.0\.0\.1:)/, (route) => route.abort());
   const page = await context.newPage();
   page.on('pageerror', (error) => console.log('Page exception:', error.message));
   page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
@@ -171,6 +172,28 @@ try {
   await ux.locator('#stop').click();
   assert.equal(await ux.evaluate(() => document.querySelector('video').srcObject), null);
   await ux.close();
+
+  const recovery = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });
+  const vision = await readFile('dist/vision.mjs', 'utf8');
+  await recovery.route('**/vision.mjs', (route) => route.fulfill({ contentType:'text/javascript', body:
+    vision.replace('export async function startPoseEngine(', 'async function realStartPoseEngine(') + `
+    export async function startPoseEngine(options) {
+      const engine = await realStartPoseEngine(options);
+      if (options?.compatibility) return engine;
+      if (!engine.background) throw Error('Test requires a worker');
+      return {...engine, sample: async () => { throw Error('Injected frame-transfer failure'); }};
+    }`
+  }));
+  await recovery.goto('http://127.0.0.1:' + server.address().port);
+  await recovery.locator('#target').fill('1');
+  await recovery.locator('#camera').click();
+  await recovery.waitForFunction(() => document.querySelector('#stage').dataset.engine === 'compatibility',
+    null, {timeout:35000});
+  assert.equal(await recovery.locator('#stage').getAttribute('data-model'), 'lite');
+  await recovery.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
+    null, {timeout:25000});
+  assert.equal(await recovery.locator('#count').textContent(), '1');
+  await recovery.close();
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

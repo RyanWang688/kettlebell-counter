@@ -41,10 +41,10 @@ jobs:
             res.end(html);
           });
           await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-          const browser = await chromium.launch({args: [
+          const browser = await chromium.launch({channel: 'chromium', args: [
             '--use-fake-device-for-media-stream',
             '--use-fake-ui-for-media-stream',
-            '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m%noloop'
+            '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m'
           ]});
           try {
             const context = await browser.newContext({permissions: ['camera'], viewport: {width: 390, height: 844}});
@@ -86,14 +86,16 @@ jobs:
             };
 
             const side = await replay('side');
-            assert.ok(side > 0, 'side view must produce actual counts');
+            assert.equal(side, 5, 'side-view source clip contains five complete swings');
             assert.equal(await page.evaluate(() => window.testBeeps), side + 1);
             const front = await replay('front');
             assert.equal(front, 0, 'front view should not arm a side-view count');
 
             await page.locator('#reset').click();
+            console.log('Camera devices:', await page.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).map(d => d.kind + ':' + d.label)));
             await page.locator('#camera').click();
-            await page.waitForFunction(() => document.querySelector('video').srcObject?.active);
+            await page.waitForFunction(() => document.querySelector('video').srcObject?.active || /没有检测到摄像头/.test(document.querySelector('#status').textContent));
+            assert.equal(await page.evaluate(() => document.querySelector('video').srcObject?.active), true);
             await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 1, null, { timeout: 25000 });
             await page.locator('#stop').click();
             assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);

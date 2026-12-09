@@ -1,0 +1,113 @@
+name: Verify counter before release
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Chromium and collect real swing clips
+        run: |
+          npm install --no-save playwright@1.58.2
+          npx playwright install --with-deps chromium
+          for view in side front; do
+            curl -fLsS --retry 2 --max-time 35 "https://musclewiki.com/api-next/videos/male-Kettlebells-kettlebell-swing-${view}.mp4" -o "/tmp/swing-${view}.mp4"
+            ffprobe -v error -show_entries format=duration "/tmp/swing-${view}.mp4"
+          done
+          ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
+          ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'fps=5,scale=256:144,tile=6x8' -frames:v 1 /tmp/side-contact.jpg
+      - name: Verify real video inference and browser controls
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { createServer } from 'node:http';
+          import { readFile } from 'node:fs/promises';
+          import { chromium } from 'playwright';
+
+          const html = await readFile('index.html');
+          const server = createServer((req, res) => {
+            res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
+            res.end(html);
+          });
+          await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+          const browser = await chromium.launch({args: [
+            '--use-fake-device-for-media-stream',
+            '--use-fake-ui-for-media-stream',
+            '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m%noloop'
+          ]});
+          try {
+            const context = await browser.newContext({permissions: ['camera'], viewport: {width: 390, height: 844}});
+            const page = await context.newPage();
+            page.on('console', message => {
+              if (message.type() === 'error') console.log('Browser:', message.text());
+            });
+            page.on('pageerror', error => console.log('Page exception:', error.message));
+            await page.goto('http://127.0.0.1:' + server.address().port);
+            assert.equal(await page.title(), '壶铃摆动计数器');
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+            await page.evaluate(() => {
+              window.testBeeps = 0;
+              const start = OscillatorNode.prototype.start;
+              OscillatorNode.prototype.start = function (...args) {
+                window.testBeeps++;
+                return start.apply(this, args);
+              };
+              window.repTimes = [];
+              new MutationObserver(() => {
+                const count = Number(document.querySelector('#count').value);
+                if (count) window.repTimes.push([count, document.querySelector('video').currentTime]);
+              }).observe(document.querySelector('#count'), {childList:true, characterData:true, subtree:true});
+            });
+            await page.locator('#sound').selectOption('beep');
+            await page.locator('#testSound').click();
+            assert.equal(await page.evaluate(() => window.testBeeps), 1);
+
+            const replay = async (view) => {
+              await page.locator('#reset').click();
+              const chooser = page.waitForEvent('filechooser');
+              await page.locator('#file').click();
+              await (await chooser).setFiles('/tmp/swing-' + view + '.mp4');
+              await page.waitForFunction(() => /录像结束|无法|中断/.test(document.querySelector('#status').textContent), { timeout: 45000 });
+              assert.match(await page.locator('#status').textContent(), /录像结束/);
+              const count = Number(await page.locator('#count').textContent());
+              console.log(view, count, JSON.stringify(await page.evaluate(() => window.repTimes)));
+              return count;
+            };
+
+            const side = await replay('side');
+            await page.screenshot({path:'/tmp/side-result.png'});
+            assert.ok(side > 0, 'side view must produce actual counts');
+            assert.equal(await page.evaluate(() => window.testBeeps), side + 1);
+            const front = await replay('front');
+            assert.equal(front, 0, 'front view should not arm a side-view count');
+
+            await page.locator('#reset').click();
+            await page.locator('#camera').click();
+            await page.waitForFunction(() => document.querySelector('video').srcObject?.active);
+            await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 1, { timeout: 25000 });
+            await page.locator('#stop').click();
+            assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
+            await page.locator('#reset').click();
+            assert.equal(await page.locator('#count').textContent(), '0');
+            console.log('PASS: actual MediaPipe assets, file and getUserMedia paths, audible-signal trigger, mobile width, stop and reset');
+          } finally {
+            await browser.close();
+            await new Promise(resolve => server.close(resolve));
+          }
+          JS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-images
+          path: |
+            /tmp/side-contact.jpg
+            /tmp/side-result.png

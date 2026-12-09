@@ -100,7 +100,7 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(() => {
-    window.coachEvents = { rhythm: 0, voice: 0, feedback: [], gains: [] };
+    window.coachEvents = { rhythm: 0, voice: 0, clips: [], feedback: [], gains: [] };
     const oscillatorStart = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...arguments_) {
       window.coachEvents.rhythm++;
@@ -109,6 +109,7 @@ try {
     const voiceStart = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...arguments_) {
       window.coachEvents.voice++;
+      window.coachEvents.clips.push(arguments_[1]);
       return voiceStart.apply(this, arguments_);
     };
     const setGain = AudioParam.prototype.setTargetAtTime;
@@ -146,7 +147,7 @@ try {
     const before = await page.evaluate(() => window.coachEvents.voice);
     await page.waitForFunction(async (language) => {
       const [{ TrainingAudio }, response] = await Promise.all([import('/sound.mjs'), fetch('/audio/' + language + '.json')]);
-      return Boolean(TrainingAudio && response.ok && Object.keys(await response.json()).length === 57);
+      return Boolean(TrainingAudio && response.ok && Object.keys(await response.json()).length >= 57);
     }, language);
     for (let n = 0; n < 6; n++) {
       await page.locator('#testSound').click();
@@ -162,7 +163,7 @@ try {
   const playback = async (name, goal) => {
     await returnToSetup();
     await page.locator('#target').fill(String(goal));
-    await page.evaluate(() => { window.coachEvents.feedback = []; window.poseDebug = []; });
+    await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#file').click();
     await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
@@ -205,8 +206,16 @@ try {
   const partial = await playback('partial', 15);
   assert.equal(partial.count, 5);
   assert.ok(partial.events.feedback.some(([, line]) => /局部取景仍可计数/.test(line)), 'crop actually exercises partial framing');
-  assert.equal((await playback('insufficient', 15)).count, 0);
+  const insufficient = await playback('insufficient', 15);
+  assert.equal(insufficient.count, 0);
+  const guide = await page.evaluate(() => fetch('/audio/zh-guide.json').then(r => r.json()));
+  for (const key of ['body','shoulder','hip','torso','wrist','angle','ready','fast','slow','signal','retry']) {
+    assert.ok(guide[key]?.[1] > .15, 'missing coach guidance ' + key);
+  }
+  assert.ok(['hip', 'body', 'torso', 'shoulder', 'wrist'].some((key) => insufficient.events.clips.includes(guide[key][0])),
+    'insufficient framing plays an audible adjustment');
   const front = await playback('front', 15);
+  assert.ok(front.events.clips.includes(guide.angle[0]), 'an off-angle user hears positioning guidance');
   assert.equal(front.count, 0);
   assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
   assert.ok(!front.events.feedback.some(([, line]) => /把髋部|前摆/.test(line)),

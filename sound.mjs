@@ -8,6 +8,22 @@ export const cues = {
   done: ['目标达成，干得漂亮！', 'Target reached. Great work!']
 };
 
+export const guidance = {
+  body: ['请侧身站到画面中央。', 'Stand sideways in the middle of the frame.'],
+  shoulder: ['请露出一侧肩膀。', 'Keep one shoulder in view.'],
+  hip: ['请将镜头稍微向下，露出髋部。', 'Tilt the camera down to show your hips.'],
+  torso: ['请侧身，让肩和髋都入镜。', 'Stand sideways with your shoulder and hip in view.'],
+  distance: ['请向镜头靠近一点。', 'Move a little closer to the camera.'],
+  wrist: ['请让一只手腕的整个摆动都入镜。', 'Keep one wrist in view throughout the swing.'],
+  angle: ['请转到侧面。', 'Turn sideways to the camera.'],
+  limited: ['请让肩、髋和手腕完整入镜。', 'Keep your shoulder, hip and wrist in view.'],
+  ready: ['已看清，可以继续。', 'I can see you now. Keep going.'],
+  fast: ['节奏太快，控制下放。', 'Too fast. Control the way down.'],
+  slow: ['节奏偏慢，让摆动连贯些。', 'A little slow. Keep the swing flowing.'],
+  signal: ['画面暂未更新，正在恢复识别。', 'The picture paused. Reconnecting tracking.'],
+  retry: ['训练已中断，请检查设备后重试。', 'Training stopped. Check the device and try again.']
+};
+
 const interval = 60 / 108 / 2;
 const bassLine = [55, 55, 65.41, 49];
 
@@ -28,7 +44,8 @@ export class TrainingAudio {
       this.music.connect(this.context.destination);
     }
     void this.context.resume().catch(() => {});
-    if (language === 'zh' || language === 'en') return this.loadPack(language);
+    if (language === 'zh') return Promise.all([this.loadPack('zh'), this.loadPack('zh-guide')]);
+    if (language === 'en') return this.loadPack('en');
   }
 
   loadPack(language) {
@@ -104,6 +121,7 @@ export class TrainingAudio {
     for (const source of this.playing) source.stop();
     this.playing.clear();
     this.voiceUntil = 0;
+    this.voiceKind = null;
     if (this.context) {
       const now = this.context.currentTime;
       this.music.gain.cancelScheduledValues(now);
@@ -111,24 +129,31 @@ export class TrainingAudio {
     }
   }
 
-  announce(keys, language, priority = false) {
+  announce(keys, language, kind = 'cue') {
     const context = this.context;
     if (!context || context.state !== 'running' || language === 'off') return false;
     const now = context.currentTime;
-    if (this.voiceUntil > now && !priority) return false;
-    this.cancelVoice();
-    const pack = this.packs.get(language);
-    if (!pack?.buffer) {
+    const busy = this.voiceUntil > now;
+    if (busy && kind !== 'goal' && (kind === 'cue' || this.voiceKind === 'cue')) return false;
+
+    const clips = keys.map((key) => {
+      const pack = this.packs.get(language === 'zh' && Object.hasOwn(guidance, key) ? 'zh-guide' : language);
+      return { buffer: pack?.buffer, timing: pack?.index?.[key] };
+    });
+    if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
+      if (language !== 'beep' && kind === 'cue') return false;
+      this.cancelVoice();
       const goal = keys.includes('done');
       this.tone(goal ? 523 : 740, goal ? 659 : 740, now, .13, .24, context.destination);
       if (goal) this.tone(880, 880, now + .15, .21, .22, context.destination);
-      return false;
+      return language === 'beep';
     }
+
+    this.cancelVoice();
     let time = now + .02;
-    for (const key of keys) {
-      const [offset, duration] = pack.index[key];
+    for (const { buffer, timing: [offset, duration] } of clips) {
       const source = context.createBufferSource();
-      source.buffer = pack.buffer;
+      source.buffer = buffer;
       source.connect(context.destination);
       this.playing.add(source);
       source.onended = () => this.playing.delete(source);
@@ -136,6 +161,7 @@ export class TrainingAudio {
       time += duration + .085;
     }
     this.voiceUntil = time;
+    this.voiceKind = kind;
     this.music.gain.setTargetAtTime((this.musicVolume || 0) * .28, now, .05);
     this.music.gain.setTargetAtTime(this.musicVolume || 0, time, .12);
     return true;

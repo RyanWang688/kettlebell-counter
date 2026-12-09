@@ -54,3 +54,34 @@ test('asks for a side view before judging a cue from a mixed angle', () => {
   assert.deepEqual(swing(coach, 30, { ...backswing, bottom: false }), [{ type: 'angle' }]);
   assert.equal(coach.count, 0);
 });
+
+function continuousSwings(period, repetitions) {
+  const coach = new SwingCoach();
+  const results = [];
+  const poses = [backswing, backswing, rising, peak, peak, falling];
+  const fractions = [0, .05, .25, .4, .48, .68];
+  for (let rep = 0; rep < repetitions; rep++) {
+    for (let offset = 0; offset < period; offset += 25) {
+      const i = fractions.findLastIndex((fraction) => offset >= period * fraction);
+      const result = coach.update(poses[i], rep * period + offset);
+      if (result) results.push(result);
+    }
+  }
+  return results;
+}
+
+test('coaches sustained fast and slow swings without dropping valid form counts', () => {
+  for (const [interval, pace] of [[775, 'fast'], [2650, 'slow']]) {
+    const results = continuousSwings(interval, 4);
+    assert.deepEqual(results.map((result) => result.count), [1, 2, 3, 4]);
+    assert.deepEqual(results.map((result) => result.pace), [undefined, undefined, pace, pace]);
+  }
+  assert.ok(continuousSwings(1600, 4).every((result) => !result.pace));
+});
+
+test('a break or lost tracking never produces a slow pace warning', () => {
+  const coach = new SwingCoach();
+  for (const start of [0, 3000, 6200, 10000]) {
+    assert.deepEqual(swing(coach, start), [{ type: 'rep', count: coach.count }]);
+  }
+});

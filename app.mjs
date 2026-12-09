@@ -1,7 +1,7 @@
 import { SwingCoach } from './coach.mjs';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, cues } from './sound.mjs';
+import { TrainingAudio, cues, guidance } from './sound.mjs';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -66,40 +66,55 @@ function syncMusic() {
   audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
 }
 
+function speakCue(session, key, time) {
+  const last = session.spokenCue;
+  if (time - (last?.at ?? -Infinity) < (last?.key === key ? 6000 : 1800)) return false;
+  if (!audio.announce([key], mode.value)) return false;
+  session.spokenCue = { key, at: time };
+  return true;
+}
+
 function showOutcome(session, result, sampleTime) {
   if (result.type === 'limited') {
     const message = '这次没看清完整的后摆和回落。保持肩、髋和摆动的手腕在画面内。';
     session.feedback = { message, until: sampleTime + 1800 };
     phase(message);
+    session.pendingCue = { key: 'limited', until: sampleTime + 1800 };
     return;
   }
   if (result.type === 'angle') {
     const message = '请转到身体侧面。';
     session.feedback = { message, until: sampleTime + 900 };
     phase(message);
+    session.pendingCue = { key: 'angle', until: sampleTime + 1200 };
     return;
   }
   if (result.type === 'cue') {
     const [message] = cues[result.cue];
     session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
     phase(message, 'cue');
-    if (sampleTime - (session.lastCueAt ?? -Infinity) >= 2600) {
-      audio.announce([result.cue], mode.value);
-      session.lastCueAt = sampleTime;
-    }
+    session.pendingCue = { key: result.cue, until: sampleTime + 2100 };
     return;
   }
   renderCount();
   const count = result.count;
   if (count >= activeGoal) {
-    audio.announce([String(count), 'done'], mode.value, true);
+    audio.announce([String(count), 'done'], mode.value, 'goal');
     stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
     return;
   }
+  if (result.pace && sampleTime - (session.spokenCue?.at ?? -Infinity) >= 1800) {
+    const [message] = guidance[result.pace];
+    session.pendingCue = { key: result.pace, until: sampleTime + 2200 };
+    session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
+    phase(message, 'cue');
+    return;
+  }
+  if (session.pendingCue?.until >= sampleTime) return;
   const keys = [String(count)];
   if (count === activeGoal - 1) keys.push('final');
   else if (activeGoal >= 6 && count === Math.ceil(activeGoal / 2)) keys.push('halfway');
-  audio.announce(keys, mode.value, true);
+  audio.announce(keys, mode.value, 'count');
   session.feedback = { message: '已计数。', until: sampleTime + 500 };
   phase('已计数。');
 }
@@ -143,6 +158,28 @@ function describeTracking(session, reason, time) {
   if (!(session.feedback?.until >= time)) {
     const needsHelp = embeddedWeChat && reason === 'body' && time - session.reasonSince >= 2800;
     phase(needsHelp ? '有画面，但微信内仍未识别到身体。可换光线更亮的位置，或在系统浏览器打开此页。' : message);
+  }
+}
+
+function playCoaching(session, reason, time) {
+  const ready = reason === 'ready' || reason === 'partial';
+  if (!ready) {
+    session.trackingLostSince ??= time;
+    const stableReason = reason !== 'recovering' && time - session.reasonSince >= 850;
+    const key = stableReason ? reason : time - session.trackingLostSince >= 1800 ? 'body' : null;
+    if (key && speakCue(session, key, time)) session.needsReadyCue = true;
+    session.pendingCue = null;
+    return;
+  }
+
+  session.trackingLostSince = null;
+  if (session.pendingCue) {
+    const { key, until } = session.pendingCue;
+    if (time > until || speakCue(session, key, time)) session.pendingCue = null;
+    else return;
+  }
+  if (session.needsReadyCue && time - session.reasonSince >= 550 && speakCue(session, 'ready', time)) {
+    session.needsReadyCue = false;
   }
 }
 
@@ -231,6 +268,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   facing.disabled = false;
   phase(message, kind);
   if (hadSession) showTraining('summary');
+  if (hadSession && kind === 'error') audio.announce(['retry'], mode.value, 'goal');
 }
 
 function getEngine(options) {
@@ -323,6 +361,7 @@ async function start(file) {
       } else if (silence > 2300) {
         indicator('recovering', '正在恢复追踪', 'warn');
         phase('画面暂未更新，正在重新连接识别。');
+        if (speakCue(session, 'signal', (session.sampleTime ?? 0) + silence)) session.needsReadyCue = true;
       }
     }, 750);
     video.onended = () => { if (current === session) stop(`录像结束。本组 ${coach.count} 次。`, { keepFrame: true, keepVoice: true }); };
@@ -358,12 +397,15 @@ async function start(file) {
           }
           // On phones the live video clock can stall while decoded frames keep arriving.
           const sampleTime = directCamera ? now - session.startedAt : mediaTime * 1000;
+          session.sampleTime = sampleTime;
           const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
           drawPose(result.pose);
           describeTracking(session, result.reason, sampleTime);
           const outcome = coach.update(result.incomplete ? null : result.pose, sampleTime);
           if (outcome) showOutcome(session, outcome, sampleTime);
           else if (session.feedback?.until >= sampleTime) phase(session.feedback.message, session.feedback.kind);
+          if (current !== session) return;
+          playCoaching(session, result.reason, sampleTime);
           adaptFraming(session, result.reason, sampleTime);
         } catch (error) {
           if (current !== session) return;
@@ -469,7 +511,7 @@ byId('testSound').onclick = async () => {
   try {
     await audio.unlock(language);
     if (language !== mode.value || session !== current) return;
-    const played = audio.announce(['3'], language, true);
+    const played = audio.announce(['3'], language, 'goal');
     soundStatus.textContent = played ? '正在试听教练语音。' :
       language === 'beep' ? '正在试听提示音。' : '教练语音暂不可用，已启用提示音。';
   } finally {

@@ -10,6 +10,9 @@ export class SwingCoach {
     this.lastOffAngle = null;
     this.setupSince = null;
     this.attempt = null;
+    this.lastRepAt = null;
+    this.cadence = null;
+    this.cadenceStreak = 0;
   }
 
   update(pose, now) {
@@ -18,6 +21,7 @@ export class SwingCoach {
     if (!pose.sideways) {
       this.offAngleSince ??= now;
       if (now - this.offAngleSince >= 135) this.clearCycle();
+      this.lastRepAt = null;
       this.lastOffAngle = now;
       return null;
     }
@@ -28,7 +32,7 @@ export class SwingCoach {
       const observedBackswing = pose.bottom && pose.wristObserved === true && pose.lean >= 29;
       if (observedBackswing || (this.setupSince !== null && now - this.setupSince >= 20)) {
         this.attempt = {
-          bottomAt: now, hinge: pose.bottom, peak: Infinity, partial: Boolean(pose.partial),
+          startedAt: now, bottomAt: now, hinge: pose.bottom, peak: Infinity, partial: Boolean(pose.partial),
           peakAt: now, topSince: null, extension: false
         };
       }
@@ -42,7 +46,7 @@ export class SwingCoach {
       swing.hinge ||= pose.bottom;
       return null;
     }
-    if (now - swing.bottomAt > 2300) {
+    if (now - swing.bottomAt > 3900) {
       this.attempt = null;
       this.setupSince = null;
       return null;
@@ -66,11 +70,23 @@ export class SwingCoach {
       : swing.peak > .56 ? 'low'
       : !swing.extension ? 'finish' : null;
     if (cue) {
+      this.lastRepAt = null;
       if (this.lastOffAngle !== null && now - this.lastOffAngle < 1750) return { type: 'angle' };
       if (swing.partial && (cue === 'hinge' || cue === 'finish')) return { type: 'limited' };
       return { type: 'cue', cue };
     }
-    return { type: 'rep', count: ++this.count };
+    // Measure complete cycles from the camera clock, excluding rest and reacquisition.
+    const interval = now - (this.lastRepAt ?? -Infinity);
+    const consecutive = swing.startedAt - (this.lastRepAt ?? -Infinity) < 1050 && interval < 4000;
+    const cadence = consecutive && interval < 950 ? 'fast'
+      : consecutive && interval > 2350 ? 'slow' : null;
+    this.cadenceStreak = cadence && cadence === this.cadence ? this.cadenceStreak + 1 : 1;
+    this.cadence = cadence;
+    this.lastRepAt = now;
+
+    const result = { type: 'rep', count: ++this.count };
+    if (cadence && this.cadenceStreak >= 2) result.pace = cadence;
+    return result;
   }
 }
 

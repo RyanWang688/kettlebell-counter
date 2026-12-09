@@ -23,7 +23,7 @@ def chinese_number(number):
     return (digits[tens] if tens > 1 else "") + "十" + (digits[units] if units else "")
 
 
-def render(phrases, destination):
+def render(phrases, destination, stem='zh'):
     torch.manual_seed(13)
     torch.set_num_threads(4)
     model = Qwen3TTSModel.from_pretrained(
@@ -63,13 +63,15 @@ def render(phrases, destination):
                 print(f"Verified {len(index)} Mandarin clips", flush=True)
         subprocess.run(
             ["ffmpeg", "-v", "error", "-y", "-i", str(samples_file), "-codec:a",
-             "libmp3lame", "-b:a", "64k", str(destination / "zh.mp3")], check=True
+             "libmp3lame", "-b:a", "64k", str(destination / f"{stem}.mp3")], check=True
         )
-    (destination / "zh.json").write_text(json.dumps(index), encoding="utf-8")
+    (destination / f"{stem}.json").write_text(json.dumps(index), encoding="utf-8")
     print(f"{MODEL}, {SPEAKER}: {len(index)} clips, {offset / 24000:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
     numbers = [(str(number), chinese_number(number) + "！") for number in range(1, 51)]
     cues = [(key, pair[0]) for key, pair in json.loads(sys.argv[1]).items()]
-    render(numbers + cues, Path(sys.argv[2]))
+    guidance_only = "--guidance" in sys.argv[3:]
+    render(cues if guidance_only else numbers + cues, Path(sys.argv[2]),
+           "zh-guide" if guidance_only else "zh")

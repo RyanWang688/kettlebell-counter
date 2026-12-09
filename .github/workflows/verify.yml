@@ -20,7 +20,9 @@ jobs:
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium
           for view in side front; do
-            curl -fLsS --retry 2 --max-time 35 "https://musclewiki.com/api-next/videos/male-Kettlebells-kettlebell-swing-${view}.mp4" -o "/tmp/swing-${view}.mp4"
+            name="male-Kettlebells-kettlebell-swing-${view}.mp4"
+            curl -fLsS --max-time 20 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36' -e 'https://musclewiki.com/exercise/kettlebell-swing' "https://musclewiki.com/api-next/videos/$name" -o "/tmp/swing-${view}.mp4" ||
+            curl -fLsS --max-time 20 -e 'https://musclewiki.com/' "https://media.musclewiki.com/media/uploads/videos/branded/$name" -o "/tmp/swing-${view}.mp4"
             ffprobe -v error -show_entries format=duration "/tmp/swing-${view}.mp4"
           done
           ffmpeg -y -loglevel error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m

@@ -7,6 +7,7 @@ const byId = (id) => document.getElementById(id);
 const video = byId('feed');
 const canvas = byId('overlay');
 const ctx = canvas.getContext('2d');
+const embeddedWeChat = /MicroMessenger/i.test(navigator.userAgent);
 const inferenceFrame = document.createElement('canvas');
 const inferenceContext = inferenceFrame.getContext('2d', { alpha: false });
 
@@ -14,7 +15,7 @@ function poseFrame(padded) {
   const widthFactor = padded ? 1.20 : 1;
   const heightFactor = padded ? 1.48 : 1;
   const scale = Math.min(1, 640 / Math.max(video.videoWidth * widthFactor, video.videoHeight * heightFactor));
-  if (!inferenceContext || (!padded && scale === 1)) return { source: video };
+  if (!inferenceContext || (!padded && scale === 1 && !embeddedWeChat)) return { source: video };
   const width = Math.round(video.videoWidth * scale);
   const height = Math.round(video.videoHeight * scale);
   const frameWidth = Math.round(width * widthFactor);
@@ -135,7 +136,10 @@ function describeTracking(session, reason, time) {
   if (!stable) return;
   const [label, message] = messages[reason];
   indicator(reason === 'partial' ? 'ready' : reason, label, ['ready', 'partial'].includes(reason) ? 'ready' : 'warn');
-  if (!(session.feedback?.until >= time)) phase(message);
+  if (!(session.feedback?.until >= time)) {
+    const needsHelp = embeddedWeChat && reason === 'body' && time - session.reasonSince >= 2800;
+    phase(needsHelp ? '有画面，但微信内仍未识别到身体。可换光线更亮的位置，或在系统浏览器打开此页。' : message);
+  }
 }
 
 function adaptFraming(session, reason, now) {
@@ -256,7 +260,7 @@ async function start(file) {
     }
 
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
-    const engineRequest = getEngine();
+    const engineRequest = getEngine({ compatibility: embeddedWeChat });
     void engineRequest.catch(() => {});
     phase('正在加载姿态模型…');
     indicator('loading', '正在加载识别');

@@ -194,6 +194,27 @@ try {
     null, {timeout:25000});
   assert.equal(await recovery.locator('#count').textContent(), '1');
   await recovery.close();
+
+  const wechat = await browser.newPage({
+    viewport:{width:390,height:844}, permissions:['camera'],
+    userAgent:'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.55'
+  });
+  const attempts = [];
+  await wechat.route('**/pose-worker.js', (route) => {
+    attempts.push(route.request().url());
+    return route.abort();
+  });
+  await wechat.goto('http://127.0.0.1:' + server.address().port);
+  await wechat.locator('#target').fill('2');
+  await wechat.locator('#camera').click();
+  await wechat.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
+    null, {timeout:35000});
+  assert.equal(await wechat.locator('#stage').getAttribute('data-engine'), 'compatibility');
+  assert.equal(await wechat.locator('#stage').getAttribute('data-model'), 'lite');
+  assert.equal(await wechat.locator('#count').textContent(), '2');
+  assert.deepEqual(attempts, []);
+  console.log('PASS: WeChat user-agent path sends canvas frames directly to Lite and counts two swings');
+  await wechat.close();
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

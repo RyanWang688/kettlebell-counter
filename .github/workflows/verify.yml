@@ -81,6 +81,7 @@ jobs:
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'crop=512:720:270:0' -an /tmp/swing-portrait.mp4
           ffmpeg -y -v error -i /tmp/swing-second.mp4 -vf 'crop=720:442:235:0' -an /tmp/swing-partial.mp4
           ffmpeg -y -v error -i /tmp/swing-second.mp4 -vf 'crop=720:250:235:0' -an /tmp/swing-insufficient.mp4
+          ffmpeg -y -v error -i /tmp/swing-portrait.mp4 -vf 'scale=448:630,fps=24' -pix_fmt yuv420p /tmp/swing-phone.y4m
       - name: Verify the release build with real pose inference, video, and audio
         run: |
           if [ -f voice/zh.mp3 ]; then export REQUIRE_QWEN=1; fi

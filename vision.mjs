@@ -26,7 +26,7 @@ export async function createPoseModel(preferredQuality = 'full') {
   }
 }
 
-export async function startPoseEngine({ compatibility = false } = {}) {
+export async function startPoseEngine({ compatibility = false, quality: preferredQuality = 'lite' } = {}) {
   if (!compatibility && typeof Worker === 'function' && typeof createImageBitmap === 'function') {
     let worker;
     try {
@@ -69,6 +69,6 @@ export async function startPoseEngine({ compatibility = false } = {}) {
       console.info('Pose worker unavailable, using compatibility mode:', error.message);
     }
   }
-  const { model, quality } = await bounded(createPoseModel('lite'), 16000, 'Pose model unavailable');
+  const { model, quality } = await bounded(createPoseModel(preferredQuality), preferredQuality === 'full' ? 23000 : 16000, 'Pose model unavailable');
   return { quality, background: false, sample: (frame, time) => model.detectForVideo(frame, time).landmarks[0], close: () => model.close() };
 }

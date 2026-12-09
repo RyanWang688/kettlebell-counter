@@ -8,14 +8,16 @@ const video = byId('feed');
 const canvas = byId('overlay');
 const ctx = canvas.getContext('2d');
 const embeddedWeChat = /MicroMessenger/i.test(navigator.userAgent);
+const mobileCamera = embeddedWeChat || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const inferenceFrame = document.createElement('canvas');
 const inferenceContext = inferenceFrame.getContext('2d', { alpha: false });
 
-function poseFrame(padded) {
+function poseFrame(padded, directCanvas) {
   const widthFactor = padded ? 1.20 : 1;
   const heightFactor = padded ? 1.48 : 1;
   const scale = Math.min(1, 640 / Math.max(video.videoWidth * widthFactor, video.videoHeight * heightFactor));
-  if (!inferenceContext || (!padded && scale === 1 && !embeddedWeChat)) return { source: video };
+  if (!inferenceContext || (!padded && scale === 1 && !directCanvas)) return { source: video };
   const width = Math.round(video.videoWidth * scale);
   const height = Math.round(video.videoHeight * scale);
   const frameWidth = Math.round(width * widthFactor);
@@ -230,7 +232,8 @@ async function start(file) {
   renderCount();
   target.disabled = true;
   facing.disabled = true;
-  const session = { tracker: new PoseTracker(), videoCallback: typeof video.requestVideoFrameCallback === 'function' };
+  const directCamera = !file && mobileCamera;
+  const session = { tracker: new PoseTracker(), videoCallback: !directCamera && typeof video.requestVideoFrameCallback === 'function' };
   current = session;
   byId('stop').disabled = false;
   byId('camera').disabled = true;
@@ -246,7 +249,12 @@ async function start(file) {
     } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
       phase('等待摄像头授权。请查看浏览器的权限提示。');
-      const streamRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing.value }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30 } }, audio: false });
+      const videoConstraints = { facingMode: { ideal: facing.value }, frameRate: { ideal: 30 } };
+      if (!directCamera) {
+        videoConstraints.width = { ideal: 960 };
+        videoConstraints.height = { ideal: 540 };
+      }
+      const streamRequest = navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
       const stream = await bounded(streamRequest, 20000, 'camera-permission-timeout').catch((error) => {
         streamRequest.then((late) => late.getTracks().forEach((track) => track.stop()), () => {});
         throw error;
@@ -260,7 +268,7 @@ async function start(file) {
     }
 
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
-    const engineRequest = getEngine({ compatibility: embeddedWeChat });
+    const engineRequest = getEngine({ compatibility: directCamera, quality: directCamera ? 'full' : 'lite' });
     void engineRequest.catch(() => {});
     phase('正在加载姿态模型…');
     indicator('loading', '正在加载识别');
@@ -315,7 +323,7 @@ async function start(file) {
         session.previousTime = mediaTime;
         session.processing = true;
         try {
-          const frameInput = poseFrame(session.padded);
+          const frameInput = poseFrame(session.padded, !engine.background);
           const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
           if (current !== session) return;
           session.lastResult = performance.now();

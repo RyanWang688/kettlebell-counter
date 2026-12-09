@@ -9,7 +9,7 @@ const server = createServer(async (request, response) => {
   const route = request.url === '/' ? '/index.html' : request.url;
   try {
     const body = await readFile(join('dist', route));
-    response.writeHead(200, { 'content-type': mime[extname(route)] + (route.endsWith('.mp3') ? '' : '; charset=utf-8') });
+    response.writeHead(200, { 'content-type': mime[extname(route)] ?? 'application/octet-stream' });
     response.end(body);
   } catch {
     response.writeHead(404).end();
@@ -211,11 +211,47 @@ try {
   await wechat.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
     null, {timeout:35000});
   assert.equal(await wechat.locator('#stage').getAttribute('data-engine'), 'compatibility');
-  assert.equal(await wechat.locator('#stage').getAttribute('data-model'), 'lite');
+  assert.equal(await wechat.locator('#stage').getAttribute('data-model'), 'full');
   assert.equal(await wechat.locator('#count').textContent(), '2');
   assert.deepEqual(attempts, []);
-  console.log('PASS: WeChat user-agent path sends canvas frames directly to Lite and counts two swings');
+  console.log('PASS: WeChat user-agent path sends canvas frames directly to Full and counts two swings');
   await wechat.close();
+
+  const phoneBrowser = await chromium.launch({ channel:'chromium', args:[
+    '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
+    '--use-file-for-fake-video-capture=/tmp/swing-phone.y4m'
+  ]});
+  try {
+    for (const userAgent of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/132.0.0.0 Mobile Safari/537.36'
+    ]) {
+      const phone = await phoneBrowser.newPage({viewport:{width:390,height:844},isMobile:true,permissions:['camera'],userAgent});
+      await phone.addInitScript(() => {
+        const nativeGet = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = (constraints) => {
+          window.captureConstraints = constraints;
+          return nativeGet(constraints);
+        };
+        HTMLVideoElement.prototype.requestVideoFrameCallback = () => { throw Error('Phone path must not use video frame callbacks'); };
+      });
+      await phone.goto('http://127.0.0.1:' + server.address().port);
+      await phone.locator('#target').fill('2');
+      await phone.locator('#camera').click();
+      await phone.waitForFunction(() => {
+        const video = document.querySelector('#feed');
+        return video.videoHeight > video.videoWidth;
+      }, null, {timeout:15000});
+      assert.equal(await phone.evaluate(() => 'width' in window.captureConstraints.video || 'height' in window.captureConstraints.video), false);
+      await phone.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),null,{timeout:35000});
+      assert.equal(await phone.locator('#count').textContent(), '2');
+      assert.equal(await phone.locator('#stage').getAttribute('data-engine'), 'compatibility');
+      console.log('PASS: simulated portrait camera and mobile browser', userAgent.includes('iPhone') ? 'iPhone' : 'Android Chrome');
+      await phone.close();
+    }
+  } finally {
+    await phoneBrowser.close();
+  }
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

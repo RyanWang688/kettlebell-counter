@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SwingCoach } from './coach.mjs';
+import { SwingCoach, referencePace } from './coach.mjs';
 
 const backswing = { sideways: true, setup: true, bottom: true, reach: .6, height: .95 };
 const rising = { sideways: true, reach: .8, height: .72 };
@@ -71,12 +71,14 @@ function continuousSwings(period, repetitions) {
 }
 
 test('coaches sustained fast and slow swings without dropping valid form counts', () => {
-  for (const [interval, pace] of [[775, 'fast'], [2650, 'slow']]) {
+  for (const [interval, pace] of [[1250, 'fast'], [2000, 'slow']]) {
     const results = continuousSwings(interval, 4);
     assert.deepEqual(results.map((result) => result.count), [1, 2, 3, 4]);
-    assert.deepEqual(results.map((result) => result.pace), [undefined, undefined, pace, pace]);
+    assert.deepEqual(results.map((result) => result.pace), [undefined, undefined, undefined, pace]);
   }
-  assert.ok(continuousSwings(1600, 4).every((result) => !result.pace));
+  const regular = continuousSwings(1500, 4);
+  assert.equal(regular.at(-1).spm, referencePace.target);
+  assert.ok(regular.every((result) => !result.pace));
 });
 
 test('a break or lost tracking never produces a slow pace warning', () => {

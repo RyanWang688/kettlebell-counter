@@ -18,7 +18,7 @@
   <div class="setup-grid">
     <section class="intro">
       <h1 id="setupTitle">双手壶铃摆动</h1>
-      <p class="intro-copy">实时计数与语音指导</p>
+      <p class="intro-copy">参考节奏 <strong><span id="referencePace">40</span> 次/分钟</strong> <a href="https://doi.org/10.1186/s13102-019-0130-z" target="_blank" rel="noopener">研究依据</a></p>
       <div class="framing">
         <div class="framing-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><span></span></div>
         <div><h2>侧身站位</h2><p>让肩、髋和至少一只手腕的前后摆动入镜。膝盖和脚可以出画。</p></div>
@@ -79,6 +79,7 @@
       <span id="source" class="source">摄像头关闭</span>
       <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15 次</span></div>
       <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
+      <output id="cadenceReading" class="cadence-reading" aria-label="当前摆动节奏" aria-live="off" hidden></output>
     </div>
     <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>
   </div>

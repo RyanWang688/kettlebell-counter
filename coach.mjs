@@ -1,3 +1,6 @@
+// Reference for chest-height hardstyle swings: Meigh et al. (2019), doi:10.1186/s13102-019-0130-z.
+export const referencePace = Object.freeze({ target: 40, min: 35, max: 45 });
+
 export class SwingCoach {
   constructor() {
     this.count = 0;
@@ -10,9 +13,12 @@ export class SwingCoach {
     this.lastOffAngle = null;
     this.setupSince = null;
     this.attempt = null;
+    this.clearCadence();
+  }
+
+  clearCadence() {
     this.lastRepAt = null;
-    this.cadence = null;
-    this.cadenceStreak = 0;
+    this.intervals = [];
   }
 
   update(pose, now) {
@@ -21,7 +27,7 @@ export class SwingCoach {
     if (!pose.sideways) {
       this.offAngleSince ??= now;
       if (now - this.offAngleSince >= 135) this.clearCycle();
-      this.lastRepAt = null;
+      if (this.lastRepAt !== null) this.clearCadence();
       this.lastOffAngle = now;
       return null;
     }
@@ -70,23 +76,29 @@ export class SwingCoach {
       : swing.peak > .56 ? 'low'
       : !swing.extension ? 'finish' : null;
     if (cue) {
-      this.lastRepAt = null;
+      this.clearCadence();
       if (this.lastOffAngle !== null && now - this.lastOffAngle < 1750) return { type: 'angle' };
       if (swing.partial && (cue === 'hinge' || cue === 'finish')) return { type: 'limited' };
       return { type: 'cue', cue };
     }
-    // Measure complete cycles from the camera clock, excluding rest and reacquisition.
+    // Use three recent complete intervals; restart after a rest, invalid swing or tracking loss.
     const interval = now - (this.lastRepAt ?? -Infinity);
-    const consecutive = swing.startedAt - (this.lastRepAt ?? -Infinity) < 1050 && interval < 4000;
-    const cadence = consecutive && interval < 950 ? 'fast'
-      : consecutive && interval > 2350 ? 'slow' : null;
-    this.cadenceStreak = cadence && cadence === this.cadence ? this.cadenceStreak + 1 : 1;
-    this.cadence = cadence;
+    const consecutive = this.lastRepAt !== null && swing.startedAt - this.lastRepAt < 1050 && interval < 4000;
+    if (consecutive) {
+      if (this.intervals.length === 3) this.intervals.shift();
+      this.intervals.push(interval);
+    } else if (this.intervals.length) {
+      this.clearCadence();
+    }
     this.lastRepAt = now;
 
     const result = { type: 'rep', count: ++this.count };
-    if (cadence && this.cadenceStreak >= 2) result.pace = cadence;
+    if (this.intervals.length === 3) {
+      const median = [...this.intervals].sort((a, b) => a - b)[1];
+      result.spm = Math.round(60000 / median);
+      if (result.spm > referencePace.max) result.pace = 'fast';
+      if (result.spm < referencePace.min) result.pace = 'slow';
+    }
     return result;
   }
 }
-

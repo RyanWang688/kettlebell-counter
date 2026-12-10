@@ -1,5 +1,5 @@
 import { CountVoice } from './count-voice.mjs';
-import { SwingCoach } from './coach.mjs';
+import { SwingCoach, referencePace } from './coach.mjs';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
 import { TrainingAudio, cues, guidance } from './sound.mjs';
@@ -39,6 +39,8 @@ function poseFrame(padded, directCanvas) {
 }
 const coach = new SwingCoach();
 const status = byId('status');
+const cadenceReading = byId('cadenceReading');
+byId('referencePace').textContent = referencePace.target;
 const soundStatus = byId('soundStatus');
 const mode = byId('sound');
 const target = byId('target');
@@ -104,6 +106,12 @@ function showOutcome(session, result, sampleTime) {
   }
   renderCount();
   const count = result.count;
+  session.lastRepTime = sampleTime;
+  if (result.spm) {
+    cadenceReading.hidden = false;
+    cadenceReading.value = `${result.spm} 次/分钟${result.pace === 'fast' ? ' · 偏快' : result.pace === 'slow' ? ' · 偏慢' : ''}`;
+    cadenceReading.dataset.pace = result.pace ?? 'steady';
+  }
   if (count >= activeGoal) {
     countVoice.announce([String(count), 'done'], mode.value, 'goal');
     stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
@@ -265,6 +273,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   }
   source.textContent = keepFrame ? '录像已停止' : '摄像头关闭';
   indicator(kind === 'error' ? 'error' : 'idle', kind === 'error' ? '需要重试' : '等待开启', kind === 'error' ? 'warn' : 'neutral');
+  cadenceReading.hidden = true;
   if (!keepVoice) {
     countVoice.clear();
     audio.cancelVoice();
@@ -417,6 +426,7 @@ async function start(file) {
           if (outcome) showOutcome(session, outcome, sampleTime);
           else if (session.feedback?.until >= sampleTime) phase(session.feedback.message, session.feedback.kind);
           if (current !== session) return;
+          if (coach.lastRepAt === null || sampleTime - (session.lastRepTime ?? -Infinity) > 2800) cadenceReading.hidden = true;
           playCoaching(session, result.reason, sampleTime);
           adaptFraming(session, result.reason, sampleTime);
         } catch (error) {

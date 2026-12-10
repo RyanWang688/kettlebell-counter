@@ -16,6 +16,19 @@ const server = createServer(async (request, response) => {
   }
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+// Keep camera and audio regression runs short while exercising real 50+ goals.
+async function seedCount(page, count) {
+  await page.evaluate(async (count) => {
+    const { SwingCoach } = await import('/coach.mjs');
+    const update = SwingCoach.prototype.update;
+    SwingCoach.prototype.update = function (...args) {
+      this.count = count;
+      SwingCoach.prototype.update = update;
+      return update.apply(this, args);
+    };
+  }, count);
+}
+
 const browser = await chromium.launch({ channel: 'chromium', args: [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m'
@@ -58,7 +71,7 @@ try {
       };
     });
     await safari.goto('http://127.0.0.1:' + server.address().port);
-    await safari.locator('#target').fill('2');
+    await seedCount(safari, 48);
     await safari.locator('#camera').click();
     try {
       await safari.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, {timeout:45000});
@@ -66,7 +79,7 @@ try {
       console.log('WebKit camera status', await safari.locator('#status').textContent());
       throw error;
     }
-    assert.equal(await safari.locator('#count').textContent(), '2');
+    assert.equal(await safari.locator('#count').textContent(), '50');
     console.log('PASS: WebKit portrait video stream counts with a frozen live video timestamp');
     await safari.close();
   } finally {
@@ -126,9 +139,9 @@ try {
 
   assert.equal(await page.locator('#training').isVisible(), false);
   await page.locator('#increase').click();
-  assert.equal(await page.locator('#target').inputValue(), '16');
+  assert.equal(await page.locator('#target').inputValue(), '51');
   await page.locator('#decrease').click();
-  assert.equal(await page.locator('#target').inputValue(), '15');
+  assert.equal(await page.locator('#target').inputValue(), '50');
 
   await page.getByRole('radio', {name:'后置'}).check();
   assert.equal(await page.getByRole('radio', {name:'后置'}).isChecked(), true);
@@ -142,6 +155,15 @@ try {
   await page.locator('#music').check();
   const slider = page.getByRole('slider', { name: '滑动选择目标次数' });
   const targetInput = page.locator('#target');
+  const stage = (name) => page.getByRole('radio', { name, exact: true });
+  const goals = (name) => page.getByRole('group', {name}).getByRole('button').allTextContents();
+  assert.deepEqual(await goals('新手快捷目标'), ['50 次', '100 次', '150 次', '200 次']);
+  assert.equal(await page.getByRole('group', { name: '进阶快捷目标' }).isVisible(), false);
+  await slider.press('End');
+  assert.equal(await targetInput.inputValue(), '200');
+  await stage('进阶').check();
+  assert.deepEqual(await goals('进阶快捷目标'), ['200 次', '300 次', '400 次', '500 次']);
+  assert.equal(await targetInput.inputValue(), '200');
   await slider.press('End');
   assert.equal(await targetInput.inputValue(), '500');
   await page.locator('#increase').click();
@@ -159,10 +181,16 @@ try {
   assert.equal(await slider.inputValue(), String(dragged));
   await slider.press('Home');
   await page.locator('#decrease').click();
-  assert.equal(await targetInput.inputValue(), '1');
+  assert.equal(await targetInput.inputValue(), '200');
   await targetInput.fill('501');
   assert.equal(await targetInput.evaluate((input) => input.validity.rangeOverflow), true);
-  await targetInput.fill('10.5');
+  await stage('新手').check();
+  await slider.press('Home');
+  await page.locator('#decrease').click();
+  assert.equal(await targetInput.inputValue(), '50');
+  await targetInput.fill('49');
+  assert.equal(await targetInput.evaluate((input) => input.validity.rangeUnderflow), true);
+  await targetInput.fill('50.5');
   assert.equal(await targetInput.evaluate((input) => input.validity.stepMismatch), true);
 
   const returnToSetup = async () => {
@@ -174,7 +202,7 @@ try {
   await page.locator('#camera').click();
   assert.equal(await page.locator('#target').evaluate((element) => element.validity.valid), false);
   assert.equal(await page.locator('#stop').isDisabled(), true);
-  await page.locator('#target').fill('15');
+  await page.locator('#target').fill('50');
 
   const sampleVoice = async (language) => {
     await page.locator('#sound').selectOption(language);
@@ -197,6 +225,7 @@ try {
 
   const playback = async (name, goal) => {
     await returnToSetup();
+    await stage(goal > 200 ? '进阶' : '新手').check();
     await page.locator('#target').fill(String(goal));
     await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');
@@ -211,7 +240,7 @@ try {
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
-    if (['side','mirror','second','dark','portrait','partial'].includes(name) && goal === 15 && count !== 5) {
+    if (['side','mirror','second','dark','portrait','partial'].includes(name) && goal === 50 && count !== 5) {
       console.log('POSE DEBUG', JSON.stringify(await page.evaluate(() => window.poseDebug.filter((_, i) => i % 2 === 0))));
     }
     return { count, events };
@@ -223,8 +252,9 @@ try {
   });
   if (process.env.REQUIRE_QWEN === '1') assert.equal(pack.bytes, 466221, 'published voice is the verified Qwen pack');
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
-  const target = await playback('side', 3);
-  assert.equal(target.count, 3);
+  await seedCount(page, 47);
+  const target = await playback('side', 50);
+  assert.equal(target.count, 50);
   console.log('ENGINE', await page.locator('#stage').getAttribute('data-engine'), await page.locator('#stage').getAttribute('data-model'));
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(target.events.rhythm > 5);
@@ -233,19 +263,19 @@ try {
   const endRhythm = await page.evaluate(() => window.coachEvents.rhythm);
   await new Promise((resolve) => setTimeout(resolve, 400));
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
-  assert.equal(await page.locator('#progress').getAttribute('value'), '3');
+  assert.equal(await page.locator('#progress').getAttribute('value'), '50');
 
   await returnToSetup();
   await page.locator('#music').uncheck();
-  assert.equal((await playback('side', 15)).count, 5);
-  assert.equal((await playback('mirror', 15)).count, 5);
-  assert.equal((await playback('second', 15)).count, 5);
-  assert.equal((await playback('dark', 15)).count, 5);
-  assert.equal((await playback('portrait', 15)).count, 5);
-  const partial = await playback('partial', 15);
+  assert.equal((await playback('side', 50)).count, 5);
+  assert.equal((await playback('mirror', 50)).count, 5);
+  assert.equal((await playback('second', 50)).count, 5);
+  assert.equal((await playback('dark', 50)).count, 5);
+  assert.equal((await playback('portrait', 50)).count, 5);
+  const partial = await playback('partial', 50);
   assert.equal(partial.count, 5);
   assert.ok(partial.events.feedback.some(([, line]) => /局部取景仍可计数/.test(line)), 'crop actually exercises partial framing');
-  const insufficient = await playback('insufficient', 15);
+  const insufficient = await playback('insufficient', 50);
   assert.equal(insufficient.count, 0);
   const guide = await page.evaluate(() => fetch('/audio/zh-guide.json').then(r => r.json()));
   for (const key of ['body','shoulder','hip','torso','wrist','angle','ready','fast','slow','signal','retry']) {
@@ -253,20 +283,20 @@ try {
   }
   assert.ok(['hip', 'body', 'torso', 'shoulder', 'wrist'].some((key) => insufficient.events.clips.includes(guide[key][0])),
     'insufficient framing plays an audible adjustment');
-  const front = await playback('front', 15);
+  const front = await playback('front', 50);
   assert.ok(front.events.clips.includes(guide.angle[0]), 'an off-angle user hears positioning guidance');
   assert.equal(front.count, 0);
   assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
   assert.ok(!front.events.feedback.some(([, line]) => /把髋部|前摆/.test(line)),
     'a front-facing clip gets camera guidance without a technical form judgment');
-  assert.equal((await playback('incomplete', 15)).count, 0);
+  assert.equal((await playback('incomplete', 50)).count, 0);
   assert.equal(await page.evaluate(() => window.coachEvents.rhythm), endRhythm);
 
   await returnToSetup();
-  await page.locator('#target').fill('2');
+  await seedCount(page, 48);
   await page.locator('#camera').click();
   await page.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
-  assert.equal(await page.locator('#count').textContent(), '2');
+  assert.equal(await page.locator('#count').textContent(), '50');
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
   await page.locator('#reset').click();
   assert.equal(await page.locator('#count').textContent(), '0');
@@ -307,14 +337,14 @@ try {
     }`
   }));
   await recovery.goto('http://127.0.0.1:' + server.address().port);
-  await recovery.locator('#target').fill('1');
+  await seedCount(recovery, 49);
   await recovery.locator('#camera').click();
   await recovery.waitForFunction(() => document.querySelector('#stage').dataset.engine === 'compatibility',
     null, {timeout:35000});
   assert.equal(await recovery.locator('#stage').getAttribute('data-model'), 'lite');
   await recovery.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
     null, {timeout:25000});
-  assert.equal(await recovery.locator('#count').textContent(), '1');
+  assert.equal(await recovery.locator('#count').textContent(), '50');
   console.log('PASS: live camera with silent empty worker results switches to compatibility and counts');
   await recovery.close();
 
@@ -328,13 +358,13 @@ try {
     return route.abort();
   });
   await wechat.goto('http://127.0.0.1:' + server.address().port);
-  await wechat.locator('#target').fill('2');
+  await seedCount(wechat, 48);
   await wechat.locator('#camera').click();
   await wechat.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),
     null, {timeout:35000});
   assert.equal(await wechat.locator('#stage').getAttribute('data-engine'), 'compatibility');
   assert.equal(await wechat.locator('#stage').getAttribute('data-model'), 'full');
-  assert.equal(await wechat.locator('#count').textContent(), '2');
+  assert.equal(await wechat.locator('#count').textContent(), '50');
   assert.deepEqual(attempts, []);
   console.log('PASS: WeChat user-agent path sends canvas frames directly to Full and counts two swings');
   await wechat.close();
@@ -363,7 +393,7 @@ try {
         HTMLVideoElement.prototype.requestVideoFrameCallback = () => { throw Error('Phone path must not use video frame callbacks'); };
       });
       await phone.goto('http://127.0.0.1:' + server.address().port);
-      await phone.locator('#target').fill('2');
+      await seedCount(phone, 48);
       await phone.locator('#camera').click();
       await phone.waitForFunction(() => {
         const video = document.querySelector('#feed');
@@ -371,7 +401,7 @@ try {
       }, null, {timeout:15000});
       assert.equal(await phone.evaluate(() => 'width' in window.captureConstraints.video || 'height' in window.captureConstraints.video), false);
       await phone.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent),null,{timeout:35000});
-      assert.equal(await phone.locator('#count').textContent(), '2');
+      assert.equal(await phone.locator('#count').textContent(), '50');
       assert.equal(await phone.locator('#stage').getAttribute('data-engine'), 'compatibility');
       assert.equal(await phone.locator('#feed').evaluate(video => video.currentTime), 0);
       console.log('PASS: portrait camera with frozen video timestamp', userAgent.includes('iPhone') ? 'iPhone' : 'Android Chrome');
@@ -430,23 +460,14 @@ try {
   assert.deepEqual(queued.actual, queued.expected);
   console.log('PASS: rapid three-digit counts finish intact, coalesce and announce completion');
 
-  // Start two reps below the max, then finish naturally with reference footage.
-  await page.evaluate(async () => {
-    const { SwingCoach } = await import('/coach.mjs');
-    const update = SwingCoach.prototype.update;
-    SwingCoach.prototype.update = function (...args) {
-      this.count = 498;
-      SwingCoach.prototype.update = update;
-      return update.apply(this, args);
-    };
-  });
+  await seedCount(page, 498);
   const maximum = await playback('side', 500);
   assert.equal(maximum.count, 500);
   assert.equal(await page.locator('#progress').getAttribute('max'), '500');
   assert.equal(await page.locator('#progress').getAttribute('value'), '500');
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(maximum.events.clips.includes(guide['500'][0]), '500 is spoken at the goal');
-  console.log('PASS: 1–500 integer slider, upper-bound workout and bilingual counting above 50');
+  console.log('PASS: 50–500 staged integer sliders, upper-bound workout and bilingual counting above 50');
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

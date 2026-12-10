@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#11130f">
+<meta name="theme-color" content="#f5f1eb">
 <title>壶铃摆动计数器</title>
 <link rel="stylesheet" href="./app.css">
 </head>
@@ -26,27 +26,40 @@
     </section>
     <section class="settings" aria-label="训练设置">
       <div class="goal-setting">
+        <fieldset class="stage-setting" id="goalStage">
+          <legend>训练阶段</legend>
+          <div class="segmented">
+            <label><input type="radio" name="goalStage" value="beginner" checked><span>新手</span></label>
+            <label><input type="radio" name="goalStage" value="advanced"><span>进阶</span></label>
+          </div>
+        </fieldset>
         <label for="target">目标次数</label>
         <div class="stepper">
           <button id="decrease" type="button" aria-label="减少目标次数">−</button>
-          <div class="stepper-value"><input id="target" type="number" min="1" max="500" step="1" value="15" inputmode="numeric" required><span aria-hidden="true">次</span></div>
+          <div class="stepper-value"><input id="target" type="number" min="50" max="200" step="1" value="50" inputmode="numeric" required><span aria-hidden="true">次</span></div>
           <button id="increase" type="button" aria-label="增加目标次数">＋</button>
         </div>
         <div class="goal-range">
-          <span aria-hidden="true">1</span>
-          <input id="targetRange" type="range" min="1" max="500" step="1" value="15" aria-label="滑动选择目标次数">
-          <span aria-hidden="true">500</span>
+          <span id="targetMin" aria-hidden="true">50</span>
+          <input id="targetRange" type="range" min="50" max="200" step="1" value="50" aria-label="滑动选择目标次数">
+          <span id="targetMax" aria-hidden="true">200</span>
         </div>
-        <div class="goal-presets" role="group" aria-label="常用目标次数">
-          <button type="button" data-goal="15" aria-pressed="true">15 次</button>
-          <button type="button" data-goal="30" aria-pressed="false">30 次</button>
-          <button type="button" data-goal="50" aria-pressed="false">50 次</button>
+        <div class="goal-presets" data-stage="beginner" role="group" aria-label="新手快捷目标">
+          <button type="button" data-goal="50" aria-pressed="true">50 次</button>
           <button type="button" data-goal="100" aria-pressed="false">100 次</button>
+          <button type="button" data-goal="150" aria-pressed="false">150 次</button>
+          <button type="button" data-goal="200" aria-pressed="false">200 次</button>
+        </div>
+        <div class="goal-presets" data-stage="advanced" role="group" aria-label="进阶快捷目标" hidden>
+          <button type="button" data-goal="200" aria-pressed="false">200 次</button>
+          <button type="button" data-goal="300" aria-pressed="false">300 次</button>
+          <button type="button" data-goal="400" aria-pressed="false">400 次</button>
+          <button type="button" data-goal="500" aria-pressed="false">500 次</button>
         </div>
       </div>
       <fieldset class="camera-setting" id="facing">
         <legend>摄像头</legend>
-        <div class="camera-options">
+        <div class="segmented">
           <label><input type="radio" name="cameraFacing" value="user" checked><span>前置</span></label>
           <label><input type="radio" name="cameraFacing" value="environment"><span>后置</span></label>
         </div>
@@ -77,8 +90,8 @@
   <div class="session-top">
     <div class="score">
       <span id="source" class="source">摄像头关闭</span>
-      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 15 次</span></div>
-      <progress id="progress" aria-label="目标进度" max="15" value="0"></progress>
+      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 50 次</span></div>
+      <progress id="progress" aria-label="目标进度" max="50" value="0"></progress>
       <output id="cadenceReading" class="cadence-reading" aria-label="当前摆动节奏" aria-live="off" hidden></output>
     </div>
     <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>

@@ -45,6 +45,8 @@ const soundStatus = byId('soundStatus');
 const mode = byId('sound');
 const target = byId('target');
 const targetRange = byId('targetRange');
+const goalStage = byId('goalStage');
+const presetGroups = document.querySelectorAll('.goal-presets');
 const music = byId('music');
 const volume = byId('musicVolume');
 const audio = new TrainingAudio((message) => {
@@ -218,7 +220,7 @@ function drawPose(pose) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!pose) return;
   const { points } = pose;
-  ctx.strokeStyle = pose.sideways ? '#88f0cf' : '#f8c591';
+  ctx.strokeStyle = pose.sideways ? '#ffd8c5' : '#f9c986';
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = Math.max(2, canvas.height / 220);
   ctx.lineCap = 'round';
@@ -285,6 +287,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   byId('file').disabled = false;
   target.disabled = false;
   targetRange.disabled = false;
+  goalStage.disabled = false;
   facing.disabled = false;
   phase(message, kind);
   if (hadSession) showTraining('summary');
@@ -304,6 +307,7 @@ async function start(file) {
   renderCount();
   target.disabled = true;
   targetRange.disabled = true;
+  goalStage.disabled = true;
   facing.disabled = true;
   const directCamera = !file && mobileCamera;
   const session = { tracker: new PoseTracker(), videoCallback: !directCamera && typeof video.requestVideoFrameCallback === 'function' };
@@ -526,6 +530,20 @@ target.oninput = () => {
   targetRange.value = target.value;
   coach.count = 0;
   renderCount();
+};
+goalStage.onchange = () => {
+  const selected = goalStage.querySelector(':checked').value;
+  for (const group of presetGroups) {
+    group.hidden = group.dataset.stage !== selected;
+    if (group.hidden) continue;
+    const levels = group.querySelectorAll('[data-goal]');
+    const min = levels[0].dataset.goal;
+    const max = levels[levels.length - 1].dataset.goal;
+    target.min = targetRange.min = byId('targetMin').textContent = min;
+    target.max = targetRange.max = byId('targetMax').textContent = max;
+  }
+  if (!target.validity.valid) target.value = target.min;
+  target.oninput();
 };
 targetRange.oninput = () => {
   target.value = targetRange.value;

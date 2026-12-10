@@ -155,13 +155,13 @@ try {
   await page.locator('#music').check();
   const slider = page.getByRole('slider', { name: '滑动选择目标次数' });
   const targetInput = page.locator('#target');
-  const stage = (name) => page.getByRole('radio', { name, exact: true });
+  const stageChoice = (name) => page.getByRole('radio', { name, exact: true });
   const goals = (name) => page.getByRole('group', {name}).getByRole('button').allTextContents();
   assert.deepEqual(await goals('新手快捷目标'), ['50 次', '100 次', '150 次', '200 次']);
   assert.equal(await page.getByRole('group', { name: '进阶快捷目标' }).isVisible(), false);
   await slider.press('End');
   assert.equal(await targetInput.inputValue(), '200');
-  await stage('进阶').check();
+  await stageChoice('进阶').check();
   assert.deepEqual(await goals('进阶快捷目标'), ['200 次', '300 次', '400 次', '500 次']);
   assert.equal(await targetInput.inputValue(), '200');
   await slider.press('End');
@@ -184,7 +184,7 @@ try {
   assert.equal(await targetInput.inputValue(), '200');
   await targetInput.fill('501');
   assert.equal(await targetInput.evaluate((input) => input.validity.rangeOverflow), true);
-  await stage('新手').check();
+  await stageChoice('新手').check();
   await slider.press('Home');
   await page.locator('#decrease').click();
   assert.equal(await targetInput.inputValue(), '50');
@@ -225,7 +225,7 @@ try {
 
   const playback = async (name, goal) => {
     await returnToSetup();
-    await stage(goal > 200 ? '进阶' : '新手').check();
+    await stageChoice(goal > 200 ? '进阶' : '新手').check();
     await page.locator('#target').fill(String(goal));
     await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');

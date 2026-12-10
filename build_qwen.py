@@ -15,6 +15,29 @@ MODEL = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
 NATURAL_MODEL = "Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
 NATURAL_COUNTS = (100, 101, 104, 110, 123, 150, 199, 200, 250, 300, 400, 499, 500)
 SPEAKER = "Serena"
+COACH_STYLE = "像一位有活力、带笑意的健身教练。声音明亮亲切，轻快可爱，像自然说话。咬字清楚，语速利落，音高自然，不喊、不装幼、不拖尾音。"
+PLAYFUL_LINES = {
+    "hinge": "后摆时，髋往后坐一点。",
+    "low": "再抬一点，到胸口就好。",
+    "overhead": "收一点，摆到胸口就好。",
+    "finish": "前摆到顶，站直一点。",
+    "halfway": "已经过半啦，稳住节奏！",
+    "final": "最后一下，加油！",
+    "done": "完成啦，干得漂亮！",
+    "body": "来，侧身站到画面中央。",
+    "shoulder": "露出一侧肩膀就好。",
+    "hip": "镜头往下一点，让我看到髋部。",
+    "torso": "侧过身，让肩和髋都入镜。",
+    "distance": "再靠近镜头一点点。",
+    "wrist": "让一只手腕从头到尾都留在画面里。",
+    "angle": "侧过来一点，让我看看。",
+    "limited": "把肩、髋和手腕都留在画面里。",
+    "ready": "我看清啦，可以继续！",
+    "fast": "慢一点，控制下放。",
+    "slow": "跟上节奏，让动作连起来。",
+    "signal": "画面卡了一下，我在重新找你。",
+    "retry": "先停一下，检查设备后再试试。"
+}
 
 
 def chinese_number(number):
@@ -33,14 +56,15 @@ def chinese_number(number):
     return (digits[tens] if tens > 1 else "") + "十" + (digits[units] if units else "")
 
 
-def render(phrases, destination, stem='zh', natural=False):
-    model_id = NATURAL_MODEL if natural else MODEL
-    batch_size = 4 if natural else 8
+def load_model(model_id):
     torch.manual_seed(13)
     torch.set_num_threads(4)
-    model = Qwen3TTSModel.from_pretrained(
+    return Qwen3TTSModel.from_pretrained(
         model_id, device_map="cpu", dtype=torch.float32, attn_implementation="sdpa"
     )
+
+
+def render(model, phrases, destination, stem, natural=False, batch_size=8):
     destination.mkdir(parents=True, exist_ok=True)
     index = {}
     offset = 0
@@ -51,9 +75,8 @@ def render(phrases, destination, stem='zh', natural=False):
             for start in range(0, len(phrases), batch_size):
                 batch = phrases[start:start + batch_size]
                 delivery = [
-                    "像教练顺口报数，简短清晰，语速稍快，句尾平稳，不喊。"
-                    if key.isdecimal() or key in ("zero", "tenPrefix")
-                    else "像训练场边的真人教练，语气自然沉稳，简短清楚，不喊，不拖长句尾。"
+                    COACH_STYLE + ("只念这段数字，简短清楚。" if key.isdecimal()
+                                   or key in ("zero", "tenPrefix") else "用鼓励的口吻说完这句话。")
                     for key, _ in batch
                 ] if natural else None
                 waves, sample_rate = model.generate_custom_voice(
@@ -92,7 +115,7 @@ def render(phrases, destination, stem='zh', natural=False):
              "libmp3lame", "-b:a", "64k", str(destination / f"{stem}.mp3")], check=True
         )
     (destination / f"{stem}.json").write_text(json.dumps(index), encoding="utf-8")
-    print(f"{model_id}, {SPEAKER}: {len(index)} clips, {offset / 24000:.1f}s", flush=True)
+    print(f"{stem}: {len(index)} clips, {offset / 24000:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
@@ -100,11 +123,17 @@ if __name__ == "__main__":
     cues = [(key, pair[0]) for key, pair in json.loads(sys.argv[1]).items()]
     guidance_only = "--guidance" in sys.argv[3:]
     natural = "--natural" in sys.argv[3:]
+    destination = Path(sys.argv[2])
+    model_id = NATURAL_MODEL if natural else MODEL
+    model = load_model(model_id)
+    print(f"{model_id}, {SPEAKER}", flush=True)
     if natural:
-        phrases = dict(cues)
+        baseline = [(key, value[:-1] + "。") for key, value in numbers]
+        phrases = {key: PLAYFUL_LINES.get(key, line) for key, line in cues}
         for number in NATURAL_COUNTS:
             phrases[str(number)] = chinese_number(number) + "。"
-        render(list(phrases.items()), Path(sys.argv[2]), "zh-guide", natural=True)
+        render(model, baseline, destination, "zh", natural=True)
+        render(model, list(phrases.items()), destination, "zh-guide", natural=True, batch_size=4)
     else:
-        render(cues if guidance_only else numbers + cues, Path(sys.argv[2]),
+        render(model, cues if guidance_only else numbers + cues, destination,
                "zh-guide" if guidance_only else "zh")

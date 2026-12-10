@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 42
+    timeout-minutes: 50
     env:
       HF_HUB_DISABLE_XET: '1'
       OMP_NUM_THREADS: '2'
@@ -56,13 +56,15 @@ jobs:
             dist/audio/zh.json
             dist/audio/zh.mp3
           key: ${{ steps.coach-audio.outputs.cache-primary-key }}
-      - name: Restore Qwen framing and pace voice
+      - name: Restore the unified Mandarin voice
         id: qwen-guide
         uses: actions/cache/restore@v4
         with:
-          path: dist/audio/zh-guide.*
-          key: qwen-guide-v2-${{ hashFiles('build_qwen.py', 'sound.mjs') }}
-      - name: Render Qwen framing and pace voice
+          path: |
+            dist/audio/zh.*
+            dist/audio/zh-guide.*
+          key: qwen-playful-v1-${{ hashFiles('build_qwen.py', 'sound.mjs') }}
+      - name: Render the unified Mandarin voice
         if: steps.qwen-guide.outputs.cache-hit != 'true'
         run: |
           sudo apt-get install -y --no-install-recommends sox
@@ -70,16 +72,17 @@ jobs:
           python -m pip install 'qwen-tts==0.1.1'
           phrases="$(node --input-type=module -e "import {cues,guidance,numberParts} from './sound.mjs'; console.log(JSON.stringify({...cues,...guidance,...numberParts}))")"
           python build_qwen.py "$phrases" dist/audio --natural
-      - name: Cache Qwen guidance audio
+      - name: Cache the unified Mandarin voice
         if: steps.qwen-guide.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: dist/audio/zh-guide.*
+          path: |
+            dist/audio/zh.*
+            dist/audio/zh-guide.*
           key: ${{ steps.qwen-guide.outputs.cache-primary-key }}
       - name: Assemble public site
         run: |
           cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js dist/
-          if [ -f voice/zh.mp3 ]; then cp voice/zh.mp3 voice/zh.json dist/audio/; fi
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm
@@ -111,7 +114,6 @@ jobs:
           ffmpeg -y -v error -i /tmp/swing-portrait.mp4 -vf 'scale=448:630,fps=24' -an -c:v libvpx -deadline realtime /tmp/swing-portrait.webm
       - name: Verify the release build with real pose inference, video, and audio
         run: |
-          if [ -f voice/zh.mp3 ]; then export REQUIRE_QWEN=1; fi
           node verify-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

@@ -210,7 +210,7 @@ try {
     const before = await page.evaluate(() => window.coachEvents.voice);
     await page.waitForFunction(async (language) => {
       const [{ TrainingAudio }, response] = await Promise.all([import('/sound.mjs'), fetch('/audio/' + language + '.json')]);
-      return Boolean(TrainingAudio && response.ok && Object.keys(await response.json()).length >= 57);
+      return Boolean(TrainingAudio && response.ok && Object.keys(await response.json()).length >= (language === 'zh' ? 50 : 57));
     }, language);
     for (let n = 0; n < 6; n++) {
       await page.locator('#testSound').click();
@@ -250,7 +250,8 @@ try {
     const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh.mp3').then(r=>r.arrayBuffer())]);
     return { entries: Object.keys(index).length, bytes: bytes.byteLength };
   });
-  if (process.env.REQUIRE_QWEN === '1') assert.equal(pack.bytes, 466221, 'published voice is the verified Qwen pack');
+  assert.equal(pack.entries, 50, 'Mandarin counting uses the newly rendered pack');
+  assert.ok(pack.bytes > 30000, 'Mandarin counting MP3 is substantial');
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   await seedCount(page, 47);
   const target = await playback('side', 50);

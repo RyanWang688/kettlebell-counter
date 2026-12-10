@@ -78,7 +78,7 @@ jobs:
           key: ${{ steps.qwen-guide.outputs.cache-primary-key }}
       - name: Assemble public site
         run: |
-          cp index.html app.css app.mjs coach.mjs sound.mjs tracking.mjs vision.mjs pose-worker.js dist/
+          cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js dist/
           if [ -f voice/zh.mp3 ]; then cp voice/zh.mp3 voice/zh.json dist/audio/; fi
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/

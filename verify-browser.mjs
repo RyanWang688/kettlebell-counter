@@ -130,6 +130,16 @@ try {
   await page.locator('#decrease').click();
   assert.equal(await page.locator('#target').inputValue(), '15');
 
+  await page.getByRole('radio', {name:'后置'}).check();
+  assert.equal(await page.getByRole('radio', {name:'后置'}).isChecked(), true);
+  await page.getByRole('radio', {name:'前置'}).check();
+  const preset = page.getByRole('button', {name:'100 次', exact:true});
+  await preset.click();
+  assert.equal(await page.locator('#target').inputValue(), '100');
+  assert.equal(await preset.getAttribute('aria-pressed'), 'true');
+  await page.locator('#music').uncheck();
+  assert.equal(await page.locator('#musicVolume').isDisabled(), true);
+  await page.locator('#music').check();
   const slider = page.getByRole('slider', { name: '滑动选择目标次数' });
   const targetInput = page.locator('#target');
   await slider.press('End');
@@ -194,6 +204,10 @@ try {
     await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
+    if ((await page.locator('#status').textContent()).includes('目标达成')) {
+      const offset = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()).then(index => index.done[0]));
+      await page.waitForFunction((offset) => window.coachEvents.clips.at(-1) === offset, offset, {timeout:8000});
+    }
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
@@ -378,6 +392,43 @@ try {
       return voiced;
     }, language), true, language + ' speech covers counts over 50');
   }
+
+  const queued = await page.evaluate(async () => {
+    const [{ TrainingAudio }, { CountVoice }] = await Promise.all([
+      import('/sound.mjs'), import('/count-voice.mjs')
+    ]);
+    const audio = new TrainingAudio(() => {});
+    await audio.unlock('zh');
+    const { index: base } = audio.packs.get('zh');
+    const { index: guide } = audio.packs.get('zh-guide');
+    const counts = new CountVoice(audio);
+    const events = window.coachEvents.clips;
+    const first = events.length;
+    counts.announce(['101'], 'zh');
+    const firstEnd = audio.voiceUntil;
+    for (const count of ['102', '103', '104']) counts.announce([count], 'zh');
+    const firstWasProtected = audio.voiceUntil === firstEnd;
+    const wait = async (condition) => {
+      const until = performance.now() + 6000;
+      while (!condition() && performance.now() < until) await new Promise(r => setTimeout(r, 25));
+      if (!condition()) throw new Error('Queued voice never started');
+    };
+    await wait(() => events.length === first + 6);
+    counts.announce(['105'], 'zh');
+    counts.announce(['500', 'done'], 'zh', 'goal');
+    await wait(() => events.length === first + 8);
+    counts.clear();
+    audio.cancelVoice();
+    await audio.context.close();
+    return {
+      firstWasProtected, actual: events.slice(first),
+      expected: [guide['100'][0], guide.zero[0], base['1'][0],
+        guide['100'][0], guide.zero[0], base['4'][0], guide['500'][0], base.done[0]]
+    };
+  });
+  assert.equal(queued.firstWasProtected, true);
+  assert.deepEqual(queued.actual, queued.expected);
+  console.log('PASS: rapid three-digit counts finish intact, coalesce and announce completion');
 
   // Start two reps below the max, then finish naturally with reference footage.
   await page.evaluate(async () => {

@@ -1,3 +1,4 @@
+import { CountVoice } from './count-voice.mjs';
 import { SwingCoach } from './coach.mjs';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
@@ -47,6 +48,7 @@ const volume = byId('musicVolume');
 const audio = new TrainingAudio((message) => {
   if (mode.value === 'zh' || mode.value === 'en') soundStatus.textContent = message;
 });
+const countVoice = new CountVoice(audio);
 let activeGoal = Number(target.value);
 let current = null;
 let enginePromise;
@@ -67,10 +69,13 @@ function syncMusic() {
   audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
 }
 
-function speakCue(session, key, time) {
+function cueDue(session, key, time) {
   const last = session.spokenCue;
-  if (time - (last?.at ?? -Infinity) < (last?.key === key ? 6000 : 1800)) return false;
-  if (!audio.announce([key], mode.value)) return false;
+  return time - (last?.at ?? -Infinity) >= (last?.key === key ? 6000 : 1800);
+}
+
+function speakCue(session, key, time) {
+  if (!cueDue(session, key, time) || !audio.announce([key], mode.value)) return false;
   session.spokenCue = { key, at: time };
   return true;
 }
@@ -100,11 +105,11 @@ function showOutcome(session, result, sampleTime) {
   renderCount();
   const count = result.count;
   if (count >= activeGoal) {
-    audio.announce([String(count), 'done'], mode.value, 'goal');
+    countVoice.announce([String(count), 'done'], mode.value, 'goal');
     stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
     return;
   }
-  if (result.pace && sampleTime - (session.spokenCue?.at ?? -Infinity) >= 1800) {
+  if (result.pace && cueDue(session, result.pace, sampleTime)) {
     const [message] = guidance[result.pace];
     session.pendingCue = { key: result.pace, until: sampleTime + 2200 };
     session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
@@ -115,7 +120,7 @@ function showOutcome(session, result, sampleTime) {
   const keys = [String(count)];
   if (count === activeGoal - 1) keys.push('final');
   else if (activeGoal >= 6 && count === Math.ceil(activeGoal / 2)) keys.push('halfway');
-  audio.announce(keys, mode.value, 'count');
+  countVoice.announce(keys, mode.value);
   session.feedback = { message: '已计数。', until: sampleTime + 500 };
   phase('已计数。');
 }
@@ -127,6 +132,7 @@ const stage = byId('stage');
 const source = byId('source');
 const tracking = byId('tracking');
 const facing = byId('facing');
+const presets = document.querySelectorAll('[data-goal]');
 
 const messages = {
   body: ['寻找身体', '请侧身站到画面中央，让肩、髋和摆动的手腕入镜。'],
@@ -259,7 +265,10 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   }
   source.textContent = keepFrame ? '录像已停止' : '摄像头关闭';
   indicator(kind === 'error' ? 'error' : 'idle', kind === 'error' ? '需要重试' : '等待开启', kind === 'error' ? 'warn' : 'neutral');
-  if (!keepVoice) audio.cancelVoice();
+  if (!keepVoice) {
+    countVoice.clear();
+    audio.cancelVoice();
+  }
   syncMusic();
   coach.clearCycle();
   byId('stop').disabled = true;
@@ -305,7 +314,7 @@ async function start(file) {
     } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
       phase('等待摄像头授权。请查看浏览器的权限提示。');
-      const videoConstraints = { facingMode: { ideal: facing.value }, frameRate: { ideal: 30 } };
+      const videoConstraints = { facingMode: { ideal: facing.querySelector(':checked').value }, frameRate: { ideal: 30 } };
       if (!directCamera) {
         videoConstraints.width = { ideal: 960 };
         videoConstraints.height = { ideal: 540 };
@@ -490,10 +499,18 @@ byId('reset').onclick = () => {
   coach.clearCycle();
   if (current) current.feedback = null;
   renderCount();
+  countVoice.clear();
   audio.cancelVoice();
   if (!current) phase('已归零。');
 };
+for (const button of presets) {
+  button.onclick = () => {
+    target.value = button.dataset.goal;
+    target.oninput();
+  };
+}
 target.oninput = () => {
+  for (const button of presets) button.setAttribute('aria-pressed', String(button.dataset.goal === target.value));
   if (!target.validity.valid) return;
   activeGoal = target.valueAsNumber;
   targetRange.value = target.value;
@@ -505,6 +522,7 @@ targetRange.oninput = () => {
   target.oninput();
 };
 mode.onchange = () => {
+  countVoice.clear();
   audio.cancelVoice();
   soundStatus.textContent = '';
   audio.unlock(mode.value);
@@ -526,7 +544,10 @@ byId('testSound').onclick = async () => {
     button.disabled = mode.value === 'off';
   }
 };
-music.onchange = syncMusic;
+music.onchange = () => {
+  volume.disabled = !music.checked;
+  syncMusic();
+};
 volume.oninput = syncMusic;
 window.addEventListener('pagehide', () => stop('已停止。'));
 

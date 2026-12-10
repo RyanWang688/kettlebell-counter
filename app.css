@@ -37,10 +37,8 @@ button:disabled { opacity: .48; cursor: default; }
 .framing-mark i:nth-child(3) { bottom: 0; left: 0; border-width: 0 0 1px 1px; }
 .framing-mark i:nth-child(4) { bottom: 0; right: 0; border-width: 0 1px 1px 0; }
 .framing-mark span { position: absolute; inset: 19px; border-radius: 50%; background: var(--accent); }
-.settings { min-width: 0; border: 1px solid var(--line); background: #1a1e17; border-radius: 20px; padding: 22px; }
-.goal-setting { border-bottom: 1px solid var(--line); padding-bottom: 19px; }
 .goal-setting label { display: block; font-size: .91rem; font-weight: 675; }
-.stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 10px; margin-top: 10px; }
+.stepper { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 10px; margin-top: 2px; }
 .stepper button, .sound-controls button, select, .ghost { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: #24291e; color: #f2f4ea; padding: 7px 11px; }
 .stepper button { font-size: 1.2rem; }
 .stepper-value { display: flex; justify-content: center; align-items: baseline; gap: 4px; }
@@ -49,25 +47,40 @@ button:disabled { opacity: .48; cursor: default; }
 .stepper-value span { color: var(--muted); font-size: .85rem; }
 .goal-range { display: flex; align-items: center; gap: 10px; margin-top: 2px; color: var(--muted); font-size: .77rem; font-variant-numeric: tabular-nums; }
 .goal-range input { flex: 1; width: 100%; min-width: 0; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.settings-list { padding: 12px 0 16px; }
 .setting { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .875rem; }
 .setting label { white-space: nowrap; }
 .setting + .setting { margin-top: 4px; }
 .sound-controls { display: flex; gap: 6px; }
-.setting select, .sound-controls button { font-size: .84rem; }
-.music-setting input[type="range"] { width: 37%; margin-left: auto; accent-color: var(--accent); }
+.music-setting input[type="range"] { width: min(37%, 150px); min-height: 44px; margin-left: auto; accent-color: var(--accent); }
 .music-setting input[role="switch"] { appearance: none; position: relative; flex: 0 0 40px; height: 24px; margin: 0; border: 1px solid #616a55; border-radius: 20px; background: #282e22; cursor: pointer; }
 .music-setting input[role="switch"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #b7bead; }
 .music-setting input[role="switch"]:checked { border-color: var(--accent); background: var(--accent); }
 .music-setting input[role="switch"]:checked::after { left: 19px; background: #253017; }
 .sound-status, .privacy { color: var(--muted); font-size: .78rem; line-height: 1.55; }
 .sound-status:not(:empty) { margin-top: 7px; }
-.privacy { margin-top: 12px; }
 .launch { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .primary { min-height: 47px; background: var(--accent); color: #171e0b; border: 1px solid transparent; border-radius: 10px; font-size: .89rem; font-weight: 720; padding: 9px 15px; }
 .primary:hover { background: #e6ffa9; }
 .launch .primary { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .ghost:hover, select:hover, .stepper button:hover, .sound-controls button:hover { background: #303628; }
+.settings { display: grid; gap: 12px; border: 0; background: transparent; padding: 0; }
+.goal-setting, .camera-setting, .settings-list { min-width: 0; margin: 0; border: 1px solid var(--line); border-radius: 16px; background: #1a1e17; padding: 12px 15px; }
+.goal-setting { background: linear-gradient(150deg, #242b1d, #1a1e17 70%); }
+.goal-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.goal-presets button { min-height: 44px; padding: 4px; border-radius: 8px; border: 1px solid var(--line); background: #252a21; color: #e8eddf; font-size: .82rem; white-space: nowrap; }
+.goal-presets button[aria-pressed="true"] { border-color: #8ea358; color: var(--accent); background: #343e25; font-weight: 690; }
+.camera-setting legend { padding: 0 5px; margin-left: -5px; font-size: .9rem; font-weight: 675; }
+.camera-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; padding: 3px; border-radius: 11px; background: #11150f; }
+.camera-options label { position: relative; display: block; cursor: pointer; }
+.camera-options input { position: absolute; opacity: 0; width: 100%; height: 100%; inset: 0; margin: 0; cursor: pointer; }
+.camera-options span { display: grid; min-height: 44px; place-items: center; border: 1px solid transparent; border-radius: 8px; font-size: .87rem; color: var(--muted); }
+.camera-options input:checked + span { color: var(--accent); background: #343e25; border-color: #637745; font-weight: 660; }
+.camera-options input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.settings-list h2 { font-size: .91rem; margin-bottom: 4px; }
+.setting select, .sound-controls button { font-size: 1rem; }
+.music-setting input[type="range"]:disabled { opacity: .42; }
+.music-setting label[for="music"] { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.privacy { margin: 0; text-align: center; }
 .training { position: fixed; inset: 0; isolation: isolate; background: #080a08; color: white; overflow: hidden; --rail: clamp(16px, 4vw, 52px); }
 .stage, .stage video, .stage canvas, .scrim { position: absolute; inset: 0; width: 100%; height: 100%; }
 .stage video, .stage canvas { object-fit: contain; visibility: hidden; pointer-events: none; }
@@ -98,19 +111,19 @@ progress::-moz-progress-bar { background: var(--accent); }
 .training[data-workout-view="summary"] .tracking[data-tone="neutral"] { display: none; }
 .summary-actions { margin-top: 13px; display: flex; justify-content: center; gap: 8px; }
 @media (max-width: 740px) {
-  .setup { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .setup { padding: 0 max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-right)); }
   .mast { min-height: 58px; }
-  .setup-grid { grid-template-columns: 1fr; gap: 17px; padding-top: 24px; }
-  .intro h1 { font-size: clamp(36px, 10vw, 50px); }
+  .setup-grid { grid-template-columns: 1fr; gap: 12px; padding-top: 14px; }
+  .intro h1 { font-size: clamp(31px, 9vw, 43px); }
   .intro-copy { margin-top: 7px; font-size: .88rem; }
   .framing { margin-top: 13px; padding-top: 10px; gap: 10px; }
   .framing-mark { width: 32px; height: 32px; flex-basis: 32px; }
   .framing-mark span { inset: 12px; }
   .framing p { font-size: .78rem; margin-top: 3px; }
-  .settings { padding: 14px; border-radius: 15px; }
-  .goal-setting { padding-bottom: 9px; }
-  .settings-list { padding: 5px 0 10px; }
-  .privacy { margin-top: 8px; }
+  .settings { gap: 8px; }
+  .goal-setting, .camera-setting, .settings-list { padding: 8px 10px; border-radius: 13px; }
+  .launch .primary, .launch .ghost { min-height: 50px; }
+  .launch { position: sticky; bottom: env(safe-area-inset-bottom); z-index: 1; padding: 5px 0; background: #11130f; }
   .training { --rail: 12px; }
   .score { min-width: 104px; padding: 7px 10px 9px; }
 }

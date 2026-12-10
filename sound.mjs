@@ -56,8 +56,11 @@ function numberClips(key, language) {
   return words;
 }
 
-const interval = 60 / 108 / 2;
-const bassLine = [55, 55, 65.41, 49];
+// Two beats per swing at the 40-swing/minute reference pace.
+const interval = 60 / 80 / 4;
+const bassLine = [65.41, 55, 58.27, 49];
+const closedHat = [4, 6, 8, 12, 14];
+const bassSteps = [0, 6, 8, 11];
 
 export class TrainingAudio {
   constructor(report) {
@@ -121,7 +124,11 @@ export class TrainingAudio {
   setMusic(enabled, volume) {
     if (!this.context) return;
     this.musicVolume = enabled ? volume : 0;
-    this.music.gain.setTargetAtTime(this.musicVolume, this.context.currentTime, .055);
+    const now = this.context.currentTime;
+    const ducked = enabled && this.voiceUntil > now;
+    this.music.gain.cancelScheduledValues(now);
+    this.music.gain.setTargetAtTime(this.musicVolume * (ducked ? .28 : 1), now, .055);
+    if (ducked) this.music.gain.setTargetAtTime(this.musicVolume, this.voiceUntil, .12);
     if (!enabled) {
       clearInterval(this.timer);
       this.timer = null;
@@ -137,13 +144,25 @@ export class TrainingAudio {
     const now = this.context.currentTime;
     if (this.nextBeat < now - interval) this.nextBeat = now + .02;
     while (this.nextBeat < now + .13) {
-      const step = this.beat % 8;
-      const bass = bassLine[Math.floor(this.beat / 8) % bassLine.length];
+      const step = this.beat % 16;
+      const measure = Math.floor(this.beat / 16);
+      const bass = bassLine[measure % bassLine.length];
       const at = Math.max(now, this.nextBeat);
-      if (step === 0 || step === 4) this.tone(128, 44, at, .17, .50, this.music);
-      if (step === 2 || step === 6) this.tone(171, 77, at, .09, .12, this.music, 'triangle');
-      if (step % 2) this.tone(1130, 1520, at, .042, .055, this.music, 'triangle');
-      if (step === 0 || step === 3 || step === 6) this.tone(bass, bass, at + .015, .21, .24, this.music, 'triangle');
+      if (step === 0 || step === 8 || (measure % 2 === 1 && step === 14)) {
+        this.tone(112, 43, at, .20, step === 0 ? .46 : .33, this.music);
+      }
+      if (step === 4 || step === 12) {
+        this.tone(185, 112, at, .105, .18, this.music, 'triangle');
+        this.tone(740, 510, at + .008, .055, .037, this.music, 'square');
+      }
+      if (closedHat.includes(step)) this.tone(1180, 950, at, .043, .023, this.music, 'triangle');
+      if (bassSteps.includes(step)) {
+        this.tone(step === 11 ? bass * 1.5 : bass, step === 11 ? bass * 1.5 : bass, at + .025, .225, .15, this.music);
+      }
+      if (step === 2 || step === 10) {
+        this.tone(bass * 4, bass * 4, at + .02, .14, .032, this.music, 'triangle');
+        this.tone(bass * 6, bass * 6, at + .02, .12, .020, this.music);
+      }
       this.beat++;
       this.nextBeat += interval;
     }
@@ -169,11 +188,11 @@ export class TrainingAudio {
     if (busy && kind !== 'goal' && (kind === 'cue' || this.voiceKind === 'cue')) return false;
 
     const clips = keys.flatMap((key) => {
-      const words = numberClips(key, language);
+      const preferred = language === 'zh' ? this.packs.get('zh-guide') : null;
+      const words = preferred?.index?.[key] ? [key] : numberClips(key, language);
       return words.map((word, index) => {
-        const supplemental = Object.hasOwn(guidance, word) || Object.hasOwn(numberParts, word);
-        const pack = this.packs.get(language === 'zh' && supplemental ? 'zh-guide' : language);
-        return { buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .085 : .02 };
+        const pack = preferred?.index?.[word] ? preferred : this.packs.get(language);
+        return { buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .075 : .012 };
       });
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {

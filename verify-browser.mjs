@@ -234,7 +234,7 @@ try {
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
     if ((await page.locator('#status').textContent()).includes('目标达成')) {
-      const offset = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()).then(index => index.done[0]));
+      const offset = await page.evaluate(() => fetch('/audio/zh-guide.json').then(r => r.json()).then(index => index.done[0]));
       await page.waitForFunction((offset) => window.coachEvents.clips.at(-1) === offset, offset, {timeout:8000});
     }
     const count = Number(await page.locator('#count').textContent());
@@ -316,12 +316,17 @@ try {
   assert.deepEqual(stage, { x:0, y:0, width:390, height:844 });
   assert.equal(await ux.locator('#stop').isVisible(), true);
   assert.equal(await ux.locator('#tracking').textContent(), '正在加载识别');
+  await ux.getByRole('button', {name:'训练音乐'}).click();
+  assert.equal(await ux.locator('#sessionMusic').getAttribute('aria-pressed'), 'false');
   await ux.locator('#stop').click();
   assert.equal(await ux.evaluate(() => document.querySelector('video').srcObject), null);
   assert.equal(await ux.locator('#back').isVisible(), true);
   await ux.locator('#back').click();
   assert.equal(await ux.locator('#training').isVisible(), false);
   assert.equal(await ux.locator('#camera').isVisible(), true);
+  assert.equal(await ux.locator('#music').isChecked(), false);
+  await ux.reload();
+  assert.equal(await ux.locator('#music').isChecked(), false);
   console.log('PASS: setup switches to a viewport-sized camera and returns safely to setup');
   await ux.close();
 
@@ -429,7 +434,6 @@ try {
     ]);
     const audio = new TrainingAudio(() => {});
     await audio.unlock('zh');
-    const { index: base } = audio.packs.get('zh');
     const { index: guide } = audio.packs.get('zh-guide');
     const counts = new CountVoice(audio);
     const events = window.coachEvents.clips;
@@ -443,17 +447,16 @@ try {
       while (!condition() && performance.now() < until) await new Promise(r => setTimeout(r, 25));
       if (!condition()) throw new Error('Queued voice never started');
     };
-    await wait(() => events.length === first + 6);
+    await wait(() => events.length === first + 2);
     counts.announce(['105'], 'zh');
     counts.announce(['500', 'done'], 'zh', 'goal');
-    await wait(() => events.length === first + 8);
+    await wait(() => events.length === first + 4);
     counts.clear();
     audio.cancelVoice();
     await audio.context.close();
     return {
       firstWasProtected, actual: events.slice(first),
-      expected: [guide['100'][0], guide.zero[0], base['1'][0],
-        guide['100'][0], guide.zero[0], base['4'][0], guide['500'][0], base.done[0]]
+      expected: [guide['101'][0], guide['104'][0], guide['500'][0], guide.done[0]]
     };
   });
   assert.equal(queued.firstWasProtected, true);

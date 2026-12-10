@@ -48,6 +48,8 @@ const targetRange = byId('targetRange');
 const goalStage = byId('goalStage');
 const presetGroups = document.querySelectorAll('.goal-presets');
 const music = byId('music');
+const sessionMusic = byId('sessionMusic');
+const musicPreference = 'kettlebell-music-enabled';
 const volume = byId('musicVolume');
 const audio = new TrainingAudio((message) => {
   if (mode.value === 'zh' || mode.value === 'en') soundStatus.textContent = message;
@@ -70,6 +72,9 @@ function renderCount() {
 }
 
 function syncMusic() {
+  sessionMusic.setAttribute('aria-pressed', String(music.checked));
+  sessionMusic.textContent = music.checked ? '音乐开' : '音乐关';
+  volume.disabled = !music.checked;
   audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
 }
 
@@ -565,17 +570,32 @@ byId('testSound').onclick = async () => {
   try {
     await audio.unlock(language);
     if (language !== mode.value || session !== current) return;
-    const played = audio.announce(['3'], language, 'goal');
+    const played = audio.announce(['ready'], language, 'goal');
     soundStatus.textContent = played ? '正在试听教练语音。' :
       language === 'beep' ? '正在试听提示音。' : '教练语音暂不可用，已启用提示音。';
   } finally {
     button.disabled = mode.value === 'off';
   }
 };
+try {
+  const savedMusic = localStorage.getItem(musicPreference);
+  if (savedMusic !== null) music.checked = savedMusic === 'true';
+} catch {
+  // Training still works when storage is unavailable.
+}
 music.onchange = () => {
-  volume.disabled = !music.checked;
+  try {
+    localStorage.setItem(musicPreference, String(music.checked));
+  } catch {
+    // The current workout does not depend on storage.
+  }
   syncMusic();
 };
+sessionMusic.onclick = () => {
+  music.checked = !music.checked;
+  music.onchange();
+};
+syncMusic();
 volume.oninput = syncMusic;
 window.addEventListener('pagehide', () => stop('已停止。'));
 

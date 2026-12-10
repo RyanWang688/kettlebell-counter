@@ -94,7 +94,10 @@
       <progress id="progress" aria-label="目标进度" max="50" value="0"></progress>
       <output id="cadenceReading" class="cadence-reading" aria-label="当前摆动节奏" aria-live="off" hidden></output>
     </div>
-    <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>
+    <div class="session-actions">
+      <button id="sessionMusic" class="session-music" type="button" aria-label="训练音乐" aria-pressed="true">音乐开</button>
+      <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>
+    </div>
   </div>
   <div class="coach-strip">
     <output id="tracking" class="tracking" data-tone="neutral" aria-live="off">等待开启</output>

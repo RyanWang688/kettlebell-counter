@@ -98,10 +98,14 @@ button:disabled { opacity: .48; cursor: default; }
 .scrim { pointer-events: none; background: linear-gradient(to bottom, #0007 0, transparent 27%, transparent 70%, #0009 100%); }
 .session-top { position: absolute; top: max(16px, env(safe-area-inset-top)); left: max(var(--rail), env(safe-area-inset-left)); right: max(var(--rail), env(safe-area-inset-right)); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; pointer-events: none; }
 .score { min-width: 125px; padding: 10px 13px 12px; border: 1px solid #ffffff2e; border-radius: 13px; background: #1d1917ed; }
-.source { color: #f2e5d9; font-size: .72rem; }
+.workout-sr, #status[data-kind="quiet"] { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workout-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.source-icon { display: inline-flex; align-self: center; color: #f2e5d9; }
+.source-icon svg { width: 17px; height: 17px; }
+.source-icon[data-source="camera"] .icon-video, .source-icon[data-source="video"] .icon-camera { display: none; }
 .tally { display: flex; align-items: baseline; gap: 7px; margin: 3px 0 8px; white-space: nowrap; }
 .count { font-size: clamp(37px, 6vw, 67px); line-height: .95; font-weight: 750; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
-.tally span { color: #e8ddd1; font-size: .85rem; }
+#goalLabel { color: #e8ddd1; font-size: .85rem; font-variant-numeric: tabular-nums; }
 progress { display: block; width: 100%; height: 4px; border: 0; border-radius: 99px; overflow: hidden; appearance: none; background: #625650; }
 progress::-webkit-progress-bar { background: #625650; }
 progress::-webkit-progress-value { background: var(--accent); }
@@ -109,21 +113,24 @@ progress::-moz-progress-bar { background: var(--accent); }
 .cadence-reading { display: block; margin-top: 8px; color: var(--accent); font-size: .75rem; white-space: nowrap; }
 .cadence-reading[data-pace="fast"], .cadence-reading[data-pace="slow"] { color: var(--warm); }
 .session-actions { display: flex; gap: 6px; }
-.session-music { pointer-events: auto; min-height: 44px; padding: 7px 11px; border: 1px solid #ffffff4d; border-radius: 99px; background: #231e1bed; color: #fff4e9; font-size: .83rem; white-space: nowrap; }
-.session-music[aria-pressed="false"] { color: #ded4cc; }
+.session-control { pointer-events: auto; width: 48px; height: 48px; display: grid; place-items: center; padding: 0; border: 1px solid #ffffff4d; border-radius: 50%; background: #231e1bed; color: #fff4e9; }
+.session-control:hover { background: #3c2d27; }
+.session-control:active { background: #503a31; }
+.session-control[aria-pressed="true"] .music-slash { display: none; }
+.session-control[aria-pressed="false"] { color: #d5c7be; }
+.session-control.stop { color: #ffb3a5; }
 .training[data-workout-view="summary"] .session-actions { display: none; }
-.stop { pointer-events: auto; min-height: 44px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid #ffffff4d; border-radius: 99px; background: #231e1bed; color: white; padding: 7px 13px; font-size: .83rem; font-weight: 670; }
-.stop i { width: 8px; height: 8px; border-radius: 2px; background: #ffb3a5; }
-.coach-strip { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 28px)); padding: 10px 14px; border: 1px solid #ffffff32; border-radius: 12px; background: #211c19f2; text-align: center; }
-.tracking { display: inline-flex; gap: 6px; align-items: center; color: #f2e5d9; font-size: .75rem; }
-.tracking::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.coach-strip { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(420px, calc(100% - 28px)); padding: 8px 12px; border: 1px solid #ffffff32; border-radius: 14px; background: #211c19f2; }
+.tracking { display: inline-flex; flex: 0 0 auto; color: #f2e5d9; }
+.tracking svg { display: none; }
+.tracking[data-tone="neutral"] .icon-scan, .tracking[data-tone="ready"] .icon-ready, .tracking[data-tone="warn"] .icon-warning { display: block; }
 .tracking[data-tone="ready"] { color: var(--accent); }
 .tracking[data-tone="warn"], #status[data-kind="cue"], #status[data-kind="error"] { color: var(--warm); }
-#status { line-height: 1.42; font-size: .87rem; margin-top: 4px; }
+#status { min-width: 0; line-height: 1.42; font-size: .87rem; }
 #status[data-kind="goal"] { color: var(--accent); font-weight: 690; }
-.training[data-workout-view="summary"] .coach-strip { padding: 16px; }
+.training[data-workout-view="summary"] .coach-strip { width: min(420px, calc(100% - 28px)); flex-wrap: wrap; padding: 16px; text-align: center; }
 .training[data-workout-view="summary"] .tracking[data-tone="neutral"] { display: none; }
-.summary-actions { margin-top: 13px; display: flex; justify-content: center; gap: 8px; }
+.summary-actions { flex-basis: 100%; margin-top: 5px; display: flex; justify-content: center; gap: 8px; }
 @media (max-width: 740px) {
   .setup { padding: 0 max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-right)); }
   .mast { min-height: 58px; }

@@ -89,18 +89,34 @@
   </div>
   <div class="session-top">
     <div class="score">
-      <span id="source" class="source">摄像头关闭</span>
-      <div class="tally"><output class="count" id="count" aria-label="本组次数" aria-live="off">0</output><span id="goalLabel">/ 50 次</span></div>
+      <div class="tally">
+        <span class="source-icon workout-icon" id="sourceIcon" data-source="camera">
+          <svg class="icon-camera" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="7" width="18" height="13" rx="3"/><path d="m8 7 1.5-3h5L16 7"/><circle cx="12" cy="13.5" r="3"/></svg>
+          <svg class="icon-video" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/></svg>
+          <span id="source" class="workout-sr">摄像头关闭</span>
+        </span>
+        <output class="count" id="count" aria-label="本组次数" aria-live="off">0</output>
+        <span id="goalLabel" aria-label="目标 50 次">/ 50</span>
+      </div>
       <progress id="progress" aria-label="目标进度" max="50" value="0"></progress>
       <output id="cadenceReading" class="cadence-reading" aria-label="当前摆动节奏" aria-live="off" hidden></output>
     </div>
     <div class="session-actions">
-      <button id="sessionMusic" class="session-music" type="button" aria-label="训练音乐" aria-pressed="true">音乐开</button>
-      <button id="stop" type="button" class="stop" disabled><i aria-hidden="true"></i>停止</button>
+      <button id="sessionMusic" class="session-control workout-icon" type="button" aria-label="训练音乐" title="训练音乐" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17V6l11-2v11M9 17a2.5 2 0 1 1-2.5-2c1.4 0 2.5.9 2.5 2Zm11-2a2.5 2 0 1 1-2.5-2c1.4 0 2.5.9 2.5 2Z"/><path class="music-slash" d="m3 3 18 18"/></svg>
+      </button>
+      <button id="stop" class="session-control workout-icon stop" type="button" aria-label="停止训练" title="停止训练" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg>
+      </button>
     </div>
   </div>
   <div class="coach-strip">
-    <output id="tracking" class="tracking" data-tone="neutral" aria-live="off">等待开启</output>
+    <div id="trackingBadge" class="tracking workout-icon" data-tone="neutral">
+      <svg class="icon-scan" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4H6a2 2 0 0 0-2 2v3m11-5h3a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h3m11-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="2"/></svg>
+      <svg class="icon-ready" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.4 2.5 4.6-5"/></svg>
+      <svg class="icon-warning" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 5.2a2 2 0 0 1 3.4 0l6.6 11.5a2 2 0 0 1-1.7 3H5.4a2 2 0 0 1-1.7-3zM12 10v3.5m0 3h.01"/></svg>
+      <output id="tracking" class="workout-sr" aria-live="off">等待开启</output>
+    </div>
     <p id="status" role="status">设定目标后，打开摄像头或选择录像。</p>
     <div class="summary-actions" id="summaryActions" hidden>
       <button id="back" type="button" class="primary">返回设置</button>

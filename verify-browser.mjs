@@ -317,8 +317,15 @@ try {
   assert.deepEqual(stage, { x:0, y:0, width:390, height:844 });
   assert.equal(await ux.locator('#stop').isVisible(), true);
   assert.equal(await ux.locator('#tracking').textContent(), '正在加载识别');
+  assert.equal(await ux.locator('#trackingBadge .icon-scan').isVisible(), true);
+  assert.equal(await ux.locator('#sourceIcon .icon-camera').isVisible(), true);
+  assert.equal(await ux.locator('#status').getAttribute('data-kind'), 'quiet');
+  assert.equal(await ux.getByRole('button', {name:'停止训练'}).textContent().then(text => text.trim()), '');
+  assert.ok((await ux.locator('#stop').boundingBox()).width >= 44);
+  assert.equal(await ux.locator('#sessionMusic .music-slash').isVisible(), false);
   await ux.getByRole('button', {name:'训练音乐'}).click();
   assert.equal(await ux.locator('#sessionMusic').getAttribute('aria-pressed'), 'false');
+  assert.equal(await ux.locator('#sessionMusic .music-slash').isVisible(), true);
   await ux.locator('#stop').click();
   assert.equal(await ux.evaluate(() => document.querySelector('video').srcObject), null);
   assert.equal(await ux.locator('#back').isVisible(), true);

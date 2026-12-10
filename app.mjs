@@ -66,14 +66,15 @@ function phase(message, kind = '') {
 
 function renderCount() {
   byId('count').value = coach.count;
-  byId('goalLabel').textContent = `/ ${activeGoal} 次`;
+  const goalLabel = byId('goalLabel');
+  goalLabel.textContent = `/ ${activeGoal}`;
+  goalLabel.setAttribute('aria-label', `目标 ${activeGoal} 次`);
   byId('progress').max = activeGoal;
   byId('progress').value = coach.count;
 }
 
 function syncMusic() {
   sessionMusic.setAttribute('aria-pressed', String(music.checked));
-  sessionMusic.textContent = music.checked ? '音乐开' : '音乐关';
   volume.disabled = !music.checked;
   audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
 }
@@ -136,8 +137,8 @@ function showOutcome(session, result, sampleTime) {
   if (count === activeGoal - 1) keys.push('final');
   else if (activeGoal >= 6 && count === Math.ceil(activeGoal / 2)) keys.push('halfway');
   countVoice.announce(keys, mode.value);
-  session.feedback = { message: '已计数。', until: sampleTime + 500 };
-  phase('已计数。');
+  session.feedback = { message: '已计数。', kind: 'quiet', until: sampleTime + 500 };
+  phase('已计数。', 'quiet');
 }
 
 
@@ -165,7 +166,7 @@ const messages = {
 function indicator(state, label, tone = 'neutral') {
   if (stage.dataset.state !== state) stage.dataset.state = state;
   if (tracking.value !== label) tracking.value = label;
-  tracking.dataset.tone = tone;
+  byId('trackingBadge').dataset.tone = tone;
 }
 
 function describeTracking(session, reason, time) {
@@ -179,7 +180,7 @@ function describeTracking(session, reason, time) {
   indicator(reason === 'partial' ? 'ready' : reason, label, ['ready', 'partial'].includes(reason) ? 'ready' : 'warn');
   if (!(session.feedback?.until >= time)) {
     const needsHelp = embeddedWeChat && reason === 'body' && time - session.reasonSince >= 2800;
-    phase(needsHelp ? '有画面，但微信内仍未识别到身体。可换光线更亮的位置，或在系统浏览器打开此页。' : message);
+    phase(needsHelp ? '有画面，但微信内仍未识别到身体。可换光线更亮的位置，或在系统浏览器打开此页。' : message, ['ready', 'partial'].includes(reason) ? 'quiet' : '');
   }
 }
 
@@ -279,6 +280,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   }
   source.textContent = keepFrame ? '录像已停止' : '摄像头关闭';
+  byId('sourceIcon').dataset.source = keepFrame ? 'video' : 'camera';
   indicator(kind === 'error' ? 'error' : 'idle', kind === 'error' ? '需要重试' : '等待开启', kind === 'error' ? 'warn' : 'neutral');
   cadenceReading.hidden = true;
   if (!keepVoice) {
@@ -321,6 +323,7 @@ async function start(file) {
   byId('camera').disabled = true;
   byId('file').disabled = true;
   source.textContent = file ? '本地录像' : '正在打开摄像头';
+  byId('sourceIcon').dataset.source = file ? 'video' : 'camera';
   indicator('starting', '正在启动');
   showTraining('session');
 
@@ -353,7 +356,7 @@ async function start(file) {
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
     const engineRequest = getEngine({ compatibility: mobileCamera, quality: mobileCamera ? 'full' : 'lite' });
     void engineRequest.catch(() => {});
-    phase('正在加载姿态模型…');
+    phase('正在加载姿态模型…', 'quiet');
     indicator('loading', '正在加载识别');
     if (!file) {
       await bounded(video.play(), 10000, 'Camera returned no playable frames');

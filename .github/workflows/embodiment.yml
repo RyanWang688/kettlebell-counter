@@ -25,7 +25,9 @@ jobs:
       - name: Hidden camera, mobile controls and browser battle
         env:
           KETTLE_WEBKIT: '1'
-        run: node --test embodiment/browser.test.mjs
+        run: |
+          ffmpeg -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x480:rate=24 -t 4 -an -c:v libvpx webkit-fixture.webm
+          node --test embodiment/browser.test.mjs
       - name: Package versioned branch preview
         run: |
           npm install --no-save @mediapipe/tasks-vision@0.10.21

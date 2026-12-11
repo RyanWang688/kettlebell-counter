@@ -6,7 +6,7 @@ import { extname, resolve, sep } from 'node:path';
 import { chromium, webkit } from 'playwright';
 
 const root=resolve(process.env.KETTLE_WEB_ROOT||'.');
-const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.wasm':'application/wasm','.task':'application/octet-stream','.mp4':'video/mp4'};
+const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.wasm':'application/wasm','.task':'application/octet-stream','.mp4':'video/mp4','.webm':'video/webm'};
 const server=createServer(async(req,res)=>{
   const path=resolve(root,'.'+new URL(req.url,'http://localhost').pathname);
   if(!path.startsWith(root+sep)){res.writeHead(404).end();return;}
@@ -79,7 +79,7 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   try{
-    await page.addInitScript(()=>{
+    await page.addInitScript((useClip)=>{
       Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1'});
       const clock=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
       Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{
@@ -88,27 +88,43 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
       window.actualCameraTime=()=>clock.get.call(document.getElementById('sensorVideo'));
       HTMLVideoElement.prototype.requestVideoFrameCallback=()=>{throw Error('This test disables video-frame callbacks');};
       navigator.mediaDevices.getUserMedia=async()=>{
-        const canvas=document.createElement('canvas');
-        canvas.width=640;
-        canvas.height=480;
-        const ctx=canvas.getContext('2d');
-        let n=0;
-        const stream=canvas.captureStream(30);
-        const track=stream.getVideoTracks()[0];
-        const draw=()=>{
-          if(track.readyState==='ended')return;
-          ctx.fillStyle='#556644';
-          ctx.fillRect(0,0,640,480);
-          ctx.fillStyle='#c6af66';
-          ctx.fillRect((n++*13)%610,30,30,420);
-          track.requestFrame?.();
-          requestAnimationFrame(draw);
-        };
-        draw();
-        window.fixtureStream=stream;
-        return stream;
+        try{
+          let source=null;
+          if(useClip){
+            source=document.createElement('video');
+            source.muted=true;
+            source.playsInline=true;
+            source.loop=true;
+            source.src=URL.createObjectURL(await fetch('/webkit-fixture.webm').then(r=>r.blob()));
+            await source.play();
+          }
+          const canvas=document.createElement('canvas');
+          canvas.width=640;
+          canvas.height=480;
+          const ctx=canvas.getContext('2d');
+          let n=0;
+          const stream=canvas.captureStream(24);
+          const track=stream.getVideoTracks()[0];
+          window.fixtureStream=stream;
+          const draw=()=>{
+            if(track.readyState==='ended'){source?.pause();return;}
+            if(source)ctx.drawImage(source,0,0,640,480);
+            else {
+              ctx.fillStyle='#556644';
+              ctx.fillRect(0,0,640,480);
+              ctx.fillStyle='#c6af66';
+              ctx.fillRect((n++*13)%610,30,30,420);
+            }
+            requestAnimationFrame(draw);
+          };
+          draw();
+          return stream;
+        } catch(error) {
+          window.fixtureError=error.message;
+          throw error;
+        }
       };
-    });
+    },name==='WebKit');
     await page.route('**/vision.mjs',r=>r.fulfill({status:200,contentType:'text/javascript',body:injection}));
     await page.goto(path);
     await page.getByRole('button',{name:'进入森林'}).click();
@@ -118,8 +134,9 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
         const v=document.getElementById('sensorVideo');
         return {state:document.getElementById('game').dataset.state,sensor:document.getElementById('sensor').textContent,
           message:document.getElementById('panelText').textContent,paused:v.paused,ready:v.readyState,width:v.videoWidth,
-          hasStream:Boolean(v.srcObject),track:window.fixtureStream?.getVideoTracks()[0]?.readyState};
+          hasStream:Boolean(v.srcObject),track:window.fixtureStream?.getVideoTracks()[0]?.readyState,fixtureError:window.fixtureError};
       }));
+      console.log('Page errors',errors);
       throw error;
     }
     const video=page.locator('#sensorVideo');

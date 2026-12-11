@@ -20,6 +20,8 @@ jobs:
         run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs embodiment/core.test.mjs
       - name: Install browser runner
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
           npm install --no-save playwright@1.58.2
           npx playwright install --with-deps chromium webkit
       - name: Hidden camera, mobile controls and browser battle

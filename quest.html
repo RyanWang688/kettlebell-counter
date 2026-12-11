@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2eddf">
+<title>壶铃远征 · 草原路线</title>
+<link rel="stylesheet" href="./quest.css">
+</head>
+<body>
+<header class="top"><a href="./" class="brand"><span class="crest" aria-hidden="true">✦</span> 壶铃远征</a><a href="./" class="back">返回计数器 ↗</a></header>
+<main>
+  <section class="hero" aria-labelledby="title">
+    <div class="scenery" aria-hidden="true"><i class="sun"></i><i class="hill distant"></i><i class="hill near"></i><i class="hill foreground"></i><i class="trail"></i><i class="spark one">✧</i><i class="spark two">✧</i></div>
+    <div class="hero-copy"><p class="eyebrow">训练闯关 · DEMO</p><h1 id="title">草原路线</h1><p>三关，三种动作。<br>一步一步，走到终点。</p></div>
+    <ol id="route" class="route" aria-label="关卡进度">
+      <li aria-current="step"><span>1</span><b>营地起步</b></li><li><span>2</span><b>石坡蹲起</b></li><li><span>3</span><b>山风摆动</b></li>
+    </ol>
+  </section>
+
+  <section class="game" aria-labelledby="exercise">
+    <div id="arena" class="arena" data-motion="lift">
+      <video id="cameraFeed" playsinline muted hidden></video>
+      <div class="emblem" aria-hidden="true"><div class="bell"></div><i>✦</i><i>✧</i></div>
+      <span class="mode-badge" id="modeLabel">选择体验方式</span>
+      <div class="arena-score" id="scoreHUD" hidden><strong id="score">0</strong><span id="goal">/ 3</span></div>
+      <button type="button" id="stopCamera" class="stop-camera" hidden>关闭相机</button>
+    </div>
+
+    <div class="mission">
+      <div class="mission-top"><span id="stageNumber">第一关</span><span id="points">✦ 0 / 3</span></div>
+      <h2 id="exercise">壶铃硬拉</h2>
+      <p id="directive">髋往后坐，再站直。</p>
+      <div class="ticks" id="ticks" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="status" id="status" role="status">可直接点按试玩。用相机挑战时请侧身，让肩、髋、膝和手腕入镜。</div>
+      <div id="startActions" class="actions"><button id="demo" class="primary" type="button">点按试玩</button><button id="camera" class="secondary" type="button">相机挑战</button></div>
+      <button id="manual" class="primary wide" type="button" hidden>＋ 模拟一次动作</button>
+      <button id="next" class="primary wide" type="button" hidden>下一关 →</button>
+      <button id="restart" class="primary wide" type="button" hidden>重新出发 ↻</button>
+    </div>
+  </section>
+  <p class="footer-note">点按试玩只演示闯关流程。相机挑战会在浏览器内处理画面。</p>
+</main>
+<script type="module" src="./quest.mjs"></script>
+</body>
+</html>

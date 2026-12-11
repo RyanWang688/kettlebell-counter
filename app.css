@@ -163,3 +163,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   .count { font-size: 34px; }
   .coach-strip { bottom: max(6px, env(safe-area-inset-bottom)); padding: 5px 10px; }
 }
+
+.quest-link { margin-left: auto; color: #3b5844; font-size: .82rem; font-weight: 720; text-decoration: none; white-space: nowrap; padding: 8px 10px; border: 1px solid #95a28d; border-radius: 8px; }
+.quest-link:hover { background: #e5e9da; }
+@media (max-width: 470px) { .mast .steps { display: none; } }

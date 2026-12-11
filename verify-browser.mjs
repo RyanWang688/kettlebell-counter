@@ -510,6 +510,21 @@ try {
   assert.deepEqual(queued.actual, queued.expected);
   console.log('PASS: rapid three-digit counts finish intact, coalesce and announce completion');
 
+  const quest = await context.newPage();
+  await quest.goto('http://127.0.0.1:' + server.address().port + '/quest.html');
+  await quest.getByRole('button', {name:'点按试玩'}).click();
+  for (const [name, reps] of [['壶铃硬拉', 3], ['杯式深蹲', 3], ['双手壶铃摆动', 5]]) {
+    await quest.getByRole('heading', {name, exact:true}).waitFor();
+    for (let rep = 0; rep < reps; rep++) await quest.getByRole('button', {name:/模拟一次动作/}).click();
+    await quest.getByRole('button', {name:/下一关|查看挑战结果/}).click();
+  }
+  await quest.getByRole('heading', {name:'远征完成！'}).waitFor();
+  assert.match(await quest.locator('#points').textContent(), /3 \/ 3/);
+  await quest.getByRole('button', {name:/重新出发/}).click();
+  await quest.getByRole('heading', {name:'壶铃硬拉'}).waitFor();
+  assert.match(await quest.locator('#points').textContent(), /0 \/ 3/);
+  await quest.close();
+  console.log('PASS: three quest stages, stars and restart');
   await seedCount(page, 498);
   const maximum = await playback('side', 500);
   assert.equal(maximum.count, 500);

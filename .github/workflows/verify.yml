@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Check swing recognition with controlled landmark sequences
-        run: node --test coach.test.mjs tracking.test.mjs
+        run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs
       - name: Restore bilingual coach audio
         id: coach-audio
         uses: actions/cache/restore@v4
@@ -82,7 +82,7 @@ jobs:
           key: ${{ steps.qwen-guide.outputs.cache-primary-key }}
       - name: Assemble public site
         run: |
-          cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js dist/
+          cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js quest.html quest.css quest.mjs quest-motion.mjs dist/
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm

@@ -26,7 +26,6 @@ const safari=process.env.KETTLE_WEBKIT ? await webkit.launch() : null;
 const path=origin+'/embodiment.html?debug=1';
 const metrics=page=>page.locator('#metrics').textContent();
 const exercise=page=>page.locator('#action');
-const pause=ms=>new Promise(r=>setTimeout(r,ms));
 test.after(async()=>{
   await browser.close();
   await safari?.close();
@@ -67,7 +66,11 @@ export const startPoseEngine=async()=>({close(){},sample(canvas){
     squat:[[.48,.43],[.52,.50],[.43,.60],[.59,.61],[.57,.86]]
   };
   const raw=Array(33).fill(null);
-  const positions=poses[window.fixture||'stand'];
+  const name=window.fixture||'stand';
+  const positions=poses[name];
+  if(window.fixtureSamples?.name!==name)window.fixtureSamples={name,first:performance.now(),duration:0,count:0};
+  window.fixtureSamples.duration=performance.now()-window.fixtureSamples.first;
+  window.fixtureSamples.count++;
   if(positions) [11,15,23,25,27].forEach((id,i)=>{
     const [x,y]=positions[i];
     raw[id]={x:.5+(x-.5)*canvas.height/canvas.width,y,z:0,visibility:.94};
@@ -150,15 +153,19 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
     assert.ok(await video.evaluate(v=>!v.classList.contains('preview') &&
       Number(getComputedStyle(v).zIndex)<Number(getComputedStyle(v.parentElement,'::before').zIndex)));
     if(name==='Chromium')await page.waitForFunction(t=>window.actualCameraTime()>t+.15,time);
-    await page.evaluate(()=>{window.fixture='lift';});
-    await pause(330);
+    const observe=async(label)=>{
+      await page.evaluate(value=>{window.fixture=value;window.fixtureSamples=null;},label);
+      await page.waitForFunction(value=>window.fixtureSamples?.name===value&&
+        window.fixtureSamples.count>=4&&window.fixtureSamples.duration>=255,label,{timeout:7000});
+    };
+    await observe('stand');
+    await observe('lift');
     assert.equal(await page.locator('#feedback').isVisible(),false,'charge earns no damage before the return');
-    await page.evaluate(()=>{window.fixture='stand';});
-    await page.waitForFunction(()=>document.querySelector('#feedback').textContent==='−34');
+    await observe('stand');
+    await page.waitForFunction(()=>document.querySelector('#feedback').textContent==='−34',null,{timeout:7000});
     const hp=await page.locator('.health').getAttribute('aria-label');
     assert.equal(hp,'62 / 96');
-    await page.evaluate(()=>{window.fixture='lift';});
-    await pause(330);
+    await observe('lift');
     await video.evaluate(v=>v.pause());
     await page.getByText('先停止动作。请调整站位，重新侧身站稳。').waitFor();
     assert.equal(await page.locator('.health').getAttribute('aria-label'),hp);

@@ -120,6 +120,15 @@ progress::-moz-progress-bar { background: var(--accent); }
 .session-control[aria-pressed="false"] { color: #d5c7be; }
 .session-control.stop { color: #ffb3a5; }
 .training[data-workout-view="summary"] .session-actions { display: none; }
+.celebration { position: absolute; z-index: 1; top: max(108px, calc(env(safe-area-inset-top) + 88px)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% - 24px); padding: 6px 14px 6px 8px; border: 1px solid #efb6a172; border-radius: 99px; color: #ffe9d1; background: #241b17f2; pointer-events: none; font-size: .9rem; font-weight: 700; white-space: nowrap; }
+.celebration svg { width: 30px; height: 30px; overflow: visible; }
+.celebration-star { fill: currentColor; transform-origin: center; animation: star-pop 420ms cubic-bezier(.2,.8,.34,1.3) both; }
+.celebration-rays { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; opacity: .7; transform-origin: center; animation: rays-pop 600ms ease-out both; }
+.celebration[data-milestone="steady"] { color: #d8f0e1; }
+.celebration[data-milestone="goal"] { color: #ffe1a1; }
+@keyframes star-pop { from { transform: scale(.35) rotate(-30deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes rays-pop { from { transform: scale(.45); opacity: .1; } to { transform: scale(1); opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .celebration svg * { animation: none; } }
 .coach-strip { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: min(420px, calc(100% - 28px)); padding: 8px 12px; border: 1px solid #ffffff32; border-radius: 14px; background: #211c19f2; }
 .tracking { display: inline-flex; flex: 0 0 auto; color: #f2e5d9; }
 .tracking svg { display: none; }

@@ -1,4 +1,6 @@
 export const cues = {
+  eggFirst: ['第一下，稳稳开场！', 'First swing. Nicely done!'],
+  eggSteady: ['节奏连上啦，稳稳的！', 'Rhythm streak. You found your groove!'],
   hinge: ['后摆时把髋部向后送。', 'Send your hips back on the backswing.'],
   low: ['前摆高度偏低，双手摆到胸前。', 'Bring your hands up to chest height.'],
   overhead: ['前摆偏高，在胸肩高度收住。', 'Keep the swing around chest to shoulder height.'],

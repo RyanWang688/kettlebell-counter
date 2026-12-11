@@ -40,6 +40,25 @@ function poseFrame(padded, directCanvas) {
 const coach = new SwingCoach();
 const status = byId('status');
 const cadenceReading = byId('cadenceReading');
+const celebration = byId('celebration');
+let celebrationTimer;
+const milestones = {
+  first: '第一下，稳稳开场！',
+  halfway: '过半啦！',
+  steady: '节奏连击',
+  goal: '挑战完成！'
+};
+
+function celebrate(session, milestone) {
+  session.celebrated ??= new Set();
+  if (session.celebrated.has(milestone)) return;
+  session.celebrated.add(milestone);
+  clearTimeout(celebrationTimer);
+  celebration.hidden = false;
+  celebration.dataset.milestone = milestone;
+  byId('celebrationText').textContent = milestones[milestone];
+  celebrationTimer = setTimeout(() => { celebration.hidden = true; }, 1900);
+}
 byId('referencePace').textContent = referencePace.target;
 const soundStatus = byId('soundStatus');
 const mode = byId('sound');
@@ -91,6 +110,7 @@ function speakCue(session, key, time) {
 }
 
 function showOutcome(session, result, sampleTime) {
+  if (result.type !== 'rep') session.steadyRun = 0;
   if (result.type === 'limited') {
     const message = '这次没看清完整的后摆和回落。保持肩、髋和摆动的手腕在画面内。';
     session.feedback = { message, until: sampleTime + 1800 };
@@ -123,8 +143,13 @@ function showOutcome(session, result, sampleTime) {
   if (count >= activeGoal) {
     countVoice.announce([String(count), 'done'], mode.value, 'goal');
     stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
+    celebrate(session, 'goal');
     return;
   }
+  session.steadyRun = result.spm && !result.pace ? (session.steadyRun ?? 0) + 1 : 0;
+  const milestone = count === 1 ? 'first' : count === Math.ceil(activeGoal / 2) ? 'halfway'
+    : session.steadyRun === 3 && !session.celebrated?.has('steady') ? 'steady' : null;
+  if (milestone) celebrate(session, milestone);
   if (result.pace && cueDue(session, result.pace, sampleTime)) {
     const [message] = guidance[result.pace];
     session.pendingCue = { key: result.pace, until: sampleTime + 2200 };
@@ -135,7 +160,9 @@ function showOutcome(session, result, sampleTime) {
   if (session.pendingCue?.until >= sampleTime) return;
   const keys = [String(count)];
   if (count === activeGoal - 1) keys.push('final');
-  else if (activeGoal >= 6 && count === Math.ceil(activeGoal / 2)) keys.push('halfway');
+  else if (milestone === 'halfway') keys.push('halfway');
+  else if (milestone === 'first') keys.push('eggFirst');
+  else if (milestone === 'steady') keys.push('eggSteady');
   countVoice.announce(keys, mode.value);
   session.feedback = { message: '已计数。', kind: 'quiet', until: sampleTime + 500 };
   phase('已计数。', 'quiet');
@@ -257,6 +284,8 @@ function showTraining(view) {
 }
 
 function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {}) {
+  clearTimeout(celebrationTimer);
+  celebration.hidden = true;
   const hadSession = Boolean(current);
   if (current) {
     const session = current;

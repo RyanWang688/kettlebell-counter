@@ -8,7 +8,7 @@ export class SwingCoach {
   }
 
   clearCycle() {
-    this.lastFrame = null;
+    this.lastObservedAt = null;
     this.offAngleSince = null;
     this.lastOffAngle = null;
     this.setupSince = null;
@@ -22,7 +22,16 @@ export class SwingCoach {
   }
 
   update(pose, now) {
-    if (this.lastFrame !== null && now - this.lastFrame > 255) this.clearCycle();
+    const observed = pose?.sideways && pose.wristObserved !== false;
+    const gap = now - (this.lastObservedAt ?? now);
+    if (gap > 255) {
+      const swing = this.attempt;
+      // A brief stall can bridge only a verified backswing and top into a newly observed return.
+      const observedReturn = observed && pose.height - swing?.peak > .22;
+      const completeEvidence = swing?.hinge && swing.extension &&
+        (this.lastOffAngle === null || this.lastOffAngle < swing.startedAt);
+      if (!(gap <= 420 && completeEvidence && (!pose || observedReturn))) this.clearCycle();
+    }
     if (!pose) return null;
     if (!pose.sideways) {
       this.offAngleSince ??= now;
@@ -32,7 +41,8 @@ export class SwingCoach {
       return null;
     }
     this.offAngleSince = null;
-    this.lastFrame = now;
+    if (!observed) return null;
+    this.lastObservedAt = now;
     if (!this.attempt) {
       this.setupSince = pose.setup ? this.setupSince ?? now : null;
       const observedBackswing = pose.bottom && pose.wristObserved === true && pose.lean >= 29;
@@ -57,7 +67,6 @@ export class SwingCoach {
       this.setupSince = null;
       return null;
     }
-    if (pose.wristObserved === false) return null;
     if (pose.reach >= .45 && pose.height < .98 && pose.height < swing.peak - .025) {
       swing.peak = pose.height;
       swing.peakAt = now;

@@ -105,6 +105,7 @@ jobs:
           ffprobe -v error -show_entries format=duration /tmp/swing-second.mp4
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'scale=640:360,fps=30' -pix_fmt yuv420p -t 9.6 /tmp/swing-camera.y4m
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf hflip -an /tmp/swing-mirror.mp4
+          ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf "select='not(between(t,4.84,5.11))'" -fps_mode vfr -an /tmp/swing-dropped.mp4
           ffmpeg -y -v error -ss 1.32 -i /tmp/swing-side.mp4 -t 0.66 -an /tmp/swing-incomplete.mp4
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'eq=brightness=-0.19:contrast=0.84' -an /tmp/swing-dark.mp4
           ffmpeg -y -v error -i /tmp/swing-side.mp4 -vf 'crop=512:720:270:0' -an /tmp/swing-portrait.mp4

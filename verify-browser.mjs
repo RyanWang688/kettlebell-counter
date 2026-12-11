@@ -113,7 +113,7 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(() => {
-    window.coachEvents = { rhythm: 0, voice: 0, clips: [], feedback: [], gains: [] };
+    window.coachEvents = { rhythm: 0, voice: 0, clips: [], feedback: [], gains: [], milestones: [] };
     const oscillatorStart = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function (...arguments_) {
       window.coachEvents.rhythm++;
@@ -130,6 +130,9 @@ try {
       window.coachEvents.gains.push(value);
       return setGain.call(this, value, ...arguments_);
     };
+    const badge = document.querySelector('#celebration');
+    new MutationObserver(() => window.coachEvents.milestones.push(badge.dataset.milestone))
+      .observe(badge, { attributes: true, attributeFilter: ['data-milestone'] });
     const status = document.querySelector('#status');
     new MutationObserver(() => {
       const vid = document.querySelector('#feed');
@@ -227,7 +230,7 @@ try {
     await returnToSetup();
     await stageChoice(goal > 200 ? '进阶' : '新手').check();
     await page.locator('#target').fill(String(goal));
-    await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.poseDebug = []; });
+    await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.coachEvents.milestones = []; window.poseDebug = []; });
     const chooser = page.waitForEvent('filechooser');
     await page.locator('#file').click();
     await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
@@ -240,7 +243,7 @@ try {
     const count = Number(await page.locator('#count').textContent());
     const events = await page.evaluate(() => window.coachEvents);
     console.log(name, 'goal', goal, 'count', count, JSON.stringify(events.feedback.filter(([, line]) => !/等待|入镜/.test(line))));
-    if (['side','mirror','second','dark','portrait','partial'].includes(name) && goal === 50 && count !== 5) {
+    if (['side','mirror','second','dark','portrait','partial','dropped'].includes(name) && goal === 50 && count !== 5) {
       console.log('POSE DEBUG', JSON.stringify(await page.evaluate(() => window.poseDebug.filter((_, i) => i % 2 === 0))));
     }
     return { count, events };
@@ -256,6 +259,7 @@ try {
   await seedCount(page, 47);
   const target = await playback('side', 50);
   assert.equal(target.count, 50);
+  assert.deepEqual(target.events.milestones, ['goal']);
   console.log('ENGINE', await page.locator('#stage').getAttribute('data-engine'), await page.locator('#stage').getAttribute('data-model'));
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(target.events.rhythm > 5);
@@ -268,7 +272,15 @@ try {
 
   await returnToSetup();
   await page.locator('#music').uncheck();
-  assert.equal((await playback('side', 50)).count, 5);
+  const standard = await playback('side', 50);
+  assert.equal(standard.count, 5);
+  const observedReps = standard.events.feedback.filter(([, label]) => label === '已计数。').map(([time]) => time);
+  assert.equal(observedReps.length, 5);
+  for (const [i, time] of observedReps.entries()) {
+    assert.ok(Math.abs(time - [1.9, 3.45, 5.05, 6.6, 8.22][i]) < .45, 'rep matches the annotated reference window');
+  }
+  assert.deepEqual(standard.events.milestones, ['first']);
+  assert.equal((await playback('dropped', 50)).count, 5);
   assert.equal((await playback('mirror', 50)).count, 5);
   assert.equal((await playback('second', 50)).count, 5);
   assert.equal((await playback('dark', 50)).count, 5);
@@ -286,6 +298,8 @@ try {
     'insufficient framing plays an audible adjustment');
   const front = await playback('front', 50);
   assert.ok(front.events.clips.includes(guide.angle[0]), 'an off-angle user hears positioning guidance');
+  assert.deepEqual(front.events.milestones, [], 'no celebration for invalid movement');
+  assert.ok(standard.events.clips.includes(guide.eggFirst[0]), 'the first rep has a new spoken reward');
   assert.equal(front.count, 0);
   assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
   assert.ok(!front.events.feedback.some(([, line]) => /把髋部|前摆/.test(line)),

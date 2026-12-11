@@ -87,3 +87,32 @@ test('a break or lost tracking never produces a slow pace warning', () => {
     assert.deepEqual(swing(coach, start), [{ type: 'rep', count: coach.count }]);
   }
 });
+
+function reachVerifiedTop(coach) {
+  for (const [pose, time] of [[backswing, 0], [backswing, 45], [rising, 150], [peak, 230], [peak, 270]]) {
+    assert.equal(coach.update(pose, time), null);
+  }
+}
+
+test('recovers a dropped-frame return only after an observed backswing and top', () => {
+  const coach = new SwingCoach();
+  reachVerifiedTop(coach);
+  assert.equal(coach.update(null, 550), null);
+  assert.deepEqual(coach.update(falling, 590), {type: 'rep', count: 1});
+  assert.equal(coach.update(falling, 620), null);
+});
+
+test('does not invent reps after long gaps, a front view, or an unseen return', () => {
+  const cases = [
+    [[falling, 710]],
+    [[{sideways:false}, 400], [falling, 595]],
+    [[{...falling, wristObserved:false}, 590], [falling, 630]],
+    [[peak, 590], [falling, 630]]
+  ];
+  for (const samples of cases) {
+    const coach = new SwingCoach();
+    reachVerifiedTop(coach);
+    for (const [pose, time] of samples) assert.equal(coach.update(pose, time), null);
+    assert.equal(coach.count, 0);
+  }
+});

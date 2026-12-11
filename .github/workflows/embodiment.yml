@@ -1,0 +1,41 @@
+name: Verify Kettle Quest preview
+on:
+  push:
+    branches: [feature/kettle-quest-adventure-engine]
+  pull_request:
+    paths: ['embodiment/**', 'embodiment.html', '.github/workflows/embodiment.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Action, combat and safety regression tests
+        run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs embodiment/core.test.mjs
+      - name: Install browser runner
+        run: |
+          npm install --no-save playwright@1.58.2
+          npx playwright install --with-deps chromium
+      - name: Hidden camera, mobile controls and browser battle
+        run: node --test embodiment/browser.test.mjs
+      - name: Package versioned branch preview
+        run: |
+          npm install --no-save @mediapipe/tasks-vision@0.10.21
+          mkdir -p preview/embodiment preview/pose-assets
+          cp embodiment.html preview/index.html
+          cp embodiment/{audio,camera,combat,main,motion,safety,world}.mjs embodiment/style.css preview/embodiment/
+          cp tracking.mjs coach.mjs vision.mjs pose-worker.js quest-motion.mjs preview/
+          cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs preview/pose-assets/
+          cp -R node_modules/@mediapipe/tasks-vision/wasm preview/pose-assets/
+          curl -fLsS --retry 2 --max-time 60 https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task -o preview/pose-assets/pose_landmarker_lite.task
+          tar czf /tmp/kettle-quest-v0.1.0.tar.gz -C preview .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kettle-quest-v0.1.0
+          path: /tmp/kettle-quest-v0.1.0.tar.gz

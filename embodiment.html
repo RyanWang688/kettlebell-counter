@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#142621">
+  <title>Kettle Quest · 觉醒森林</title>
+  <link rel="stylesheet" href="./embodiment/style.css">
+</head>
+<body>
+  <main class="game" id="game" data-state="intro">
+    <canvas id="world" class="world" aria-hidden="true"></canvas>
+    <div class="wash" aria-hidden="true"></div>
+    <header class="topbar">
+      <a class="wordmark" href="./">KETTLE <strong>QUEST</strong></a>
+      <div class="tools">
+        <span class="sensor" id="sensor" aria-live="polite">相机关闭</span>
+        <button id="pause" class="quiet" type="button" hidden>暂停</button>
+        <button id="stop" class="quiet" type="button" hidden>安全停止</button>
+        <button id="settings" class="quiet" type="button" aria-expanded="false">设置</button>
+      </div>
+    </header>
+
+    <section id="intro" class="intro" aria-labelledby="title">
+      <p class="kicker"><i></i> 第一章 <span></span> 动能之源</p>
+      <h1 id="title">觉醒森林</h1>
+      <p class="tagline">森林守卫已经醒来。<br>用你的动作唤醒古老战锤。</p>
+      <div class="intro-actions">
+        <button type="button" id="start" class="primary">进入森林 <span aria-hidden="true">↗</span></button>
+        <button type="button" id="simulate" class="quiet">无相机模拟试玩</button>
+      </div>
+      <p class="device-note">相机画面仅供设备识别。战斗时只显示游戏世界。</p>
+      <a href="https://ryanwang688.github.io/kettlebell-counter/" class="training">自由训练 ↗</a>
+    </section>
+
+    <section id="enemyHud" class="enemy-hud" hidden aria-label="敌人">
+      <div class="enemy-label"><span id="chapter"></span><span id="phase"></span></div>
+      <div class="health"><span id="hp"></span></div>
+      <p id="enemyName"></p>
+    </section>
+
+    <div id="feedback" class="feedback" aria-hidden="true" hidden></div>
+    <section id="activeHud" class="active-hud" hidden aria-labelledby="action">
+      <div class="ability">
+        <div class="sigil" aria-hidden="true">✦</div>
+        <div><span class="ability-name" id="ability"></span><h2 id="action"></h2></div>
+        <div class="combo" id="combo" aria-hidden="true"></div>
+      </div>
+      <p id="cue" class="cue" role="status"></p>
+      <button type="button" id="simAction" class="quiet" hidden>按住蓄力，松开模拟动作</button>
+    </section>
+
+    <section id="panel" class="panel" aria-labelledby="panelTitle" hidden>
+      <p id="panelEyebrow" class="kicker"></p>
+      <h2 id="panelTitle"></h2>
+      <p id="panelText" role="status"></p>
+      <dl id="summary" class="summary" hidden></dl>
+      <div class="panel-actions">
+        <button id="continue" class="primary" type="button" hidden>准备好了</button>
+        <button id="preview" class="quiet" type="button" aria-pressed="false" hidden>校准预览</button>
+        <button id="restart" class="quiet" type="button" hidden>返回开头</button>
+      </div>
+    </section>
+
+    <aside id="preferences" class="settings" aria-label="游戏设置" hidden>
+      <label>音乐 <input id="music" type="checkbox" checked></label>
+      <label>伙伴语音 <input id="speech" type="checkbox" checked></label>
+      <label>镜头震动 <input id="shake" type="checkbox" checked></label>
+      <button id="recalibrate" class="quiet" type="button" hidden>重新校准</button>
+      <label>画质 <select id="quality"><option value="auto">自动</option><option value="ultra">极致</option><option value="high">高</option><option value="balanced">均衡</option><option value="performance">流畅</option></select></label>
+    </aside>
+
+    <video id="sensorVideo" class="sensor-video" playsinline webkit-playsinline muted disablepictureinpicture aria-hidden="true" tabindex="-1"></video>
+    <details id="diagnostics" class="diagnostics" hidden><summary>开发诊断</summary><output id="metrics"></output></details>
+  </main>
+  <script type="module" src="./embodiment/main.mjs"></script>
+</body>
+</html>

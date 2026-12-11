@@ -1,0 +1,10 @@
+# Motion engine architecture
+
+- **Capture** uses muted inline HTML video with a transparent 2 px presentation, canvas input and monotonic media-time checks. Nothing opens the calibration preview without an explicit user action. Model and WASM run locally. Backgrounding or stopping releases tracks.
+- **Estimation** reuses MediaPipe Pose Landmarker Lite and the existing worker path. Apple mobile user agents use the established compatibility path. One asynchronous inference is outstanding at a time. Visible rendering uses an independent animation clock. On main-thread fallback, inference can still consume frame time.
+- **Interpretation** reuses the side-angle and wrist checks, existing swing state machine and lift geometry. A fresh, observable sample drives a relative pose and a separate semantic state machine. Interruptions clear attempts before accepting a new cycle. Camera confidence and exercise criteria are distinct.
+- **Action contract** includes source, action ID, move, sample timestamp, observed tracking, validity, safety state, stage criteria, range and available tempo. Unmeasured stability is null. The combat gate rejects wrong moves, stale IDs, repeats and mixed camera/simulation sources.
+- **Retargeting and presentation** derive hip drop, lean, planted feet, movement direction, grip and phase from the observed pose. Two-link limb constraints place knees and elbows, a damped blend smooths targets, and the two hands share a weapon grip. Idle breath and cloth layers are procedural. Only approved action events trigger attack effects.
+- **World** uses original polygon meshes and true 3D projection. WebGL handles depth and shading presentation, with a reduced Canvas fallback from the same scene geometry. Four quality presets affect resolution, trees, particles and render cadence.
+- **Audio** uses browser Mandarin speech with priority and interruption, locally synthesized music and short skill tones. Mandarin voice availability depends on the device.
+- **Persistence** stores only a versioned real-mode completion record. This version has no raw frame persistence, cloud sync or raw video upload.

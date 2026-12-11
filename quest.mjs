@@ -166,6 +166,7 @@ byId('camera').onclick = async () => {
     await bounded(video.play(), 8000, 'no camera video');
     if (token !== generation) return;
     video.hidden = false;
+    if (window.matchMedia('(max-width: 680px)').matches) arena.scrollIntoView({block:'start'});
     say('请侧身站进画面。');
     const compatibility = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

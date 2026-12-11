@@ -8,7 +8,7 @@ const peak = { sideways: true, upright: true, reach: 1.03, height: -.05 };
 const falling = { sideways: true, upright: true, reach: .99, height: .28 };
 
 function swing(coach, t, bottom = backswing, top = peak, down = falling) {
-  const samples = [[bottom, 0], [bottom, 45], [rising, 150], [top, 230], [top, 270], [down, 350]];
+  const samples = [[bottom, 0], [bottom, 45], [rising, 150], [top, 230], [top, 270], [down, 350], [down, 440]];
   return samples.map(([pose, offset]) => coach.update(pose, t + offset)).filter(Boolean);
 }
 
@@ -115,4 +115,12 @@ test('does not invent reps after long gaps, a front view, or an unseen return', 
     for (const [pose, time] of samples) assert.equal(coach.update(pose, time), null);
     assert.equal(coach.count, 0);
   }
+});
+
+test('ignores a false return on the way up and counts the real return', () => {
+  const coach = new SwingCoach();
+  const samples = [[backswing, 0], [backswing, 45], [{...rising, height:.37}, 150],
+    [{...rising, height:.72}, 221], [peak, 271], [peak, 320], [falling, 420]];
+  assert.deepEqual(samples.map(([pose, time]) => coach.update(pose, time)).filter(Boolean),
+    [{type:'rep', count:1}]);
 });

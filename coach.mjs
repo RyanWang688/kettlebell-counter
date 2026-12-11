@@ -76,7 +76,11 @@ export class SwingCoach {
     if (swing.topSince !== null && now - swing.topSince >= 24) swing.extension = true;
 
     const comingDown = pose.height - swing.peak > .22 && now - swing.peakAt >= 60;
-    if (!comingDown && !(pose.setup && swing.peak < Infinity)) return null;
+    swing.descentSince = comingDown ? swing.descentSince ?? now : null;
+    const backAtSetup = pose.setup && swing.peak < Infinity;
+    // A flicker in wrist position can look like a return before the body reaches the top.
+    const confirmedDescent = comingDown && (swing.extension || now - swing.descentSince >= 80);
+    if (!confirmedDescent && !backAtSetup) return null;
 
     this.attempt = null;
     this.setupSince = pose.setup ? now : null;

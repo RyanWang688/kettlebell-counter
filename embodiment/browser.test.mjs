@@ -75,18 +75,21 @@ export const startPoseEngine=async()=>({close(){},sample(canvas){
   return raw;
 }});`;
 for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' hidden camera works with a frozen media clock and detects a real media freeze', {timeout:45000,skip:!engine},async()=>{
-  const page=await engine.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  const page=await engine.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,
+    userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Version/18.5 Mobile/15E148 Safari/604.1'});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   try{
-    await page.addInitScript((useClip)=>{
-      Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1'});
+    await page.route('**/vision.mjs',r=>r.fulfill({status:200,contentType:'text/javascript',body:injection}));
+    await page.goto(path);
+    await page.evaluate((useClip)=>{
       const clock=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
       Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{
         configurable:true,get(){return this.id==='sensorVideo'&&this.srcObject?0:clock.get.call(this);},set:clock.set
       });
       window.actualCameraTime=()=>clock.get.call(document.getElementById('sensorVideo'));
       HTMLVideoElement.prototype.requestVideoFrameCallback=()=>{throw Error('This test disables video-frame callbacks');};
+      window.fixtureInstalled=false;
       navigator.mediaDevices.getUserMedia=async()=>{
         try{
           let source=null;
@@ -124,9 +127,9 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
           throw error;
         }
       };
+      window.fixtureInstalled=true;
     },name==='WebKit');
-    await page.route('**/vision.mjs',r=>r.fulfill({status:200,contentType:'text/javascript',body:injection}));
-    await page.goto(path);
+    assert.equal(await page.evaluate(()=>window.fixtureInstalled),true);
     await page.getByRole('button',{name:'进入森林'}).click();
     try{await exercise(page).filter({hasText:'壶铃硬拉'}).waitFor({timeout:16000});}
     catch(error){

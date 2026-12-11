@@ -9,6 +9,10 @@ export class LocalCamera {
     this.context = this.canvas.getContext('2d',{alpha:false});
     this.serial = 0;
     this.lastMediaTime = -1;
+    this.probe = document.createElement('canvas');
+    this.probe.width = 24;
+    this.probe.height = 16;
+    this.probeContext = this.probe.getContext('2d',{alpha:false,willReadFrequently:true});
   }
 
   async start() {
@@ -16,6 +20,7 @@ export class LocalCamera {
     const serial = this.serial;
     const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    this.usePixelClock = apple;
     this.onStatus('request');
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera requires a secure browser context');
     const request = navigator.mediaDevices.getUserMedia({
@@ -49,13 +54,34 @@ export class LocalCamera {
     void this.sample(serial);
   }
 
+  imageChanged(video) {
+    if (!this.probeContext) return false;
+    this.probeContext.drawImage(video,0,0,24,16);
+    const bytes=this.probeContext.getImageData(0,0,24,16).data;
+    let fingerprint=2166136261;
+    for(let i=0;i<bytes.length;i+=4){
+      fingerprint=Math.imul(fingerprint^(bytes[i]<<16|bytes[i+1]<<8|bytes[i+2]),16777619);
+    }
+    const changed=fingerprint!==this.lastFingerprint;
+    this.lastFingerprint=fingerprint;
+    return changed;
+  }
+
   async sample(serial) {
     if (serial !== this.serial) return;
     const start = performance.now();
     const v = this.video;
-    // currentTime polling also covers iOS and suspended frame callbacks on hidden presentations.
-    if (v.readyState >= 2 && v.videoWidth && v.currentTime !== this.lastMediaTime) {
-      this.lastMediaTime = v.currentTime;
+    if (v.readyState >= 2 && v.videoWidth && !v.paused) {
+      const ticking=v.currentTime!==this.lastMediaTime;
+      this.lastMediaTime=v.currentTime;
+      // Some iOS camera streams keep currentTime frozen while decoded images continue arriving.
+      // Verify image changes instead of reusing an old observation or a suspended frame callback.
+      let changed=false;
+      try { changed=this.imageChanged(v); } catch { /* an unreadable surface supplies no frame */ }
+      if (this.usePixelClock ? !changed : !ticking&&!changed) {
+        this.timer=setTimeout(()=>void this.sample(serial),33);
+        return;
+      }
       const ratio = Math.min(1,512/Math.max(v.videoWidth,v.videoHeight));
       const width = Math.round(v.videoWidth*ratio);
       const height = Math.round(v.videoHeight*ratio);
@@ -82,6 +108,7 @@ export class LocalCamera {
     this.serial++;
     clearTimeout(this.timer);
     this.lastMediaTime = -1;
+    this.lastFingerprint=undefined;
     this.stream?.getTracks().forEach(track=>{ track.onended=null; track.stop(); });
     this.stream = null;
     this.video.pause();

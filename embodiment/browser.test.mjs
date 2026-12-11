@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 const root=resolve(process.env.KETTLE_WEB_ROOT||'.');
 const types={'.html':'text/html','.css':'text/css','.mjs':'text/javascript','.js':'text/javascript','.wasm':'application/wasm','.task':'application/octet-stream','.mp4':'video/mp4'};
@@ -22,12 +22,14 @@ const browser=await chromium.launch({
   ...(process.env.KETTLE_CHROME ? {executablePath:process.env.KETTLE_CHROME} : {}),
   args:['--enable-unsafe-swiftshader','--use-gl=angle','--use-angle=swiftshader']
 });
+const safari=process.env.KETTLE_WEBKIT ? await webkit.launch() : null;
 const path=origin+'/embodiment.html?debug=1';
 const metrics=page=>page.locator('#metrics').textContent();
 const exercise=page=>page.locator('#action');
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 test.after(async()=>{
   await browser.close();
+  await safari?.close();
   await new Promise(r=>server.close(r));
 });
 test('mobile simulation completes 3 + 3 + 4 actions, two real breaks and no real-mode save', {timeout:60000},async()=>{
@@ -72,13 +74,18 @@ export const startPoseEngine=async()=>({close(){},sample(canvas){
   });
   return raw;
 }});`;
-test('local camera path polls hidden advancing frames, maps real-time pose data, and stops awarding on a freeze', {timeout:45000},async()=>{
-  const page=await browser.newPage({viewport:{width:960,height:610}});
+for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' hidden camera works with a frozen media clock and detects a real media freeze', {timeout:45000,skip:!engine},async()=>{
+  const page=await engine.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   try{
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,'userAgent',{get:()=> 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1'});
+      const clock=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+      Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{
+        configurable:true,get(){return this.id==='sensorVideo'&&this.srcObject?0:clock.get.call(this);},set:clock.set
+      });
+      window.actualCameraTime=()=>clock.get.call(document.getElementById('sensorVideo'));
       HTMLVideoElement.prototype.requestVideoFrameCallback=()=>{throw Error('This test disables video-frame callbacks');};
       navigator.mediaDevices.getUserMedia=async()=>{
         const canvas=document.createElement('canvas');
@@ -101,9 +108,10 @@ test('local camera path polls hidden advancing frames, maps real-time pose data,
     await page.getByRole('button',{name:'进入森林'}).click();
     await exercise(page).filter({hasText:'壶铃硬拉'}).waitFor();
     const video=page.locator('#sensorVideo');
-    const time=await video.evaluate(v=>v.currentTime);
+    const time=await page.evaluate(()=>window.actualCameraTime());
+    assert.equal(await video.evaluate(v=>v.currentTime),0);
     assert.equal(await video.evaluate(v=>getComputedStyle(v).opacity),'0');
-    await page.waitForFunction(t=>document.querySelector('#sensorVideo').currentTime>t+.15,time);
+    if(name==='Chromium')await page.waitForFunction(t=>window.actualCameraTime()>t+.15,time);
     await page.evaluate(()=>{window.fixture='lift';});
     await pause(330);
     assert.equal(await page.locator('#feedback').isVisible(),false,'charge earns no damage before the return');
@@ -119,7 +127,7 @@ test('local camera path polls hidden advancing frames, maps real-time pose data,
     await page.getByRole('button',{name:'安全停止'}).click();
     assert.equal(await video.evaluate(v=>v.srcObject),null);
     assert.equal(await page.evaluate(()=>window.fixtureStream.getVideoTracks()[0].readyState),'ended');
-    console.log('Injected landmarks and hidden MediaStream metrics\n'+await metrics(page));
+    console.log(name+' injected landmarks and hidden MediaStream metrics\n'+await metrics(page));
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 });

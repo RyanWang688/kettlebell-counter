@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.1-preview
+
+- Use decoded camera pixels when the Apple mobile media clock stalls.
+- Exercise a frozen media clock in Chromium and WebKit CI independently of a true frozen video surface.
+
 ## v0.1.0-preview · Embodiment
 
 - Add original 3D forest, skeletal player motion, bronze hammer, guardian and three skill effects.

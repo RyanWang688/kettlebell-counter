@@ -94,11 +94,17 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
         const ctx=canvas.getContext('2d');
         let n=0;
         const stream=canvas.captureStream(30);
-        const timer=setInterval(()=>{
-          ctx.fillStyle=n++%2?'#556644':'#446655';
+        const track=stream.getVideoTracks()[0];
+        const draw=()=>{
+          if(track.readyState==='ended')return;
+          ctx.fillStyle='#556644';
           ctx.fillRect(0,0,640,480);
-        },33);
-        stream.getVideoTracks()[0].addEventListener('ended',()=>clearInterval(timer));
+          ctx.fillStyle='#c6af66';
+          ctx.fillRect((n++*13)%610,30,30,420);
+          track.requestFrame?.();
+          requestAnimationFrame(draw);
+        };
+        draw();
         window.fixtureStream=stream;
         return stream;
       };
@@ -106,11 +112,21 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
     await page.route('**/vision.mjs',r=>r.fulfill({status:200,contentType:'text/javascript',body:injection}));
     await page.goto(path);
     await page.getByRole('button',{name:'进入森林'}).click();
-    await exercise(page).filter({hasText:'壶铃硬拉'}).waitFor();
+    try{await exercise(page).filter({hasText:'壶铃硬拉'}).waitFor({timeout:16000});}
+    catch(error){
+      console.log(name+' camera startup diagnostics',await page.evaluate(()=>{
+        const v=document.getElementById('sensorVideo');
+        return {state:document.getElementById('game').dataset.state,sensor:document.getElementById('sensor').textContent,
+          message:document.getElementById('panelText').textContent,paused:v.paused,ready:v.readyState,width:v.videoWidth,
+          hasStream:Boolean(v.srcObject),track:window.fixtureStream?.getVideoTracks()[0]?.readyState};
+      }));
+      throw error;
+    }
     const video=page.locator('#sensorVideo');
     const time=await page.evaluate(()=>window.actualCameraTime());
     assert.equal(await video.evaluate(v=>v.currentTime),0);
-    assert.equal(await video.evaluate(v=>getComputedStyle(v).opacity),'0');
+    assert.ok(await video.evaluate(v=>!v.classList.contains('preview') &&
+      Number(getComputedStyle(v).zIndex)<Number(getComputedStyle(v.parentElement,'::before').zIndex)));
     if(name==='Chromium')await page.waitForFunction(t=>window.actualCameraTime()>t+.15,time);
     await page.evaluate(()=>{window.fixture='lift';});
     await pause(330);
@@ -190,13 +206,13 @@ test('optional reference clip exercises actual MediaPipe through an invisible ca
         await new Promise(r=>setTimeout(r,wait));
         const mode=camera.engine?.background?'worker':'compatibility';
         const ms=[...sampleMs].sort((a,b)=>a-b);
-        return {...h,uniqueFrames:fingerprints.size,mode,opacity:getComputedStyle(video).opacity,
+        return {...h,uniqueFrames:fingerprints.size,mode,covered:!video.classList.contains('preview') && Number(getComputedStyle(video).zIndex)<Number(getComputedStyle(video.parentElement,'::before').zIndex),
           samplesPerSecond:Number((h.samples*1000/wait).toFixed(1)),
           p95:Math.round(ms[Math.ceil(ms.length*.95)-1]),phases:[...phases]};
       }finally{camera.stop();clip.pause();clip.remove();}
     });
     console.log('Actual MediaPipe, one looping public side-view swing clip\n'+JSON.stringify(outcome));
-    assert.equal(outcome.opacity,'0');
+    assert.equal(outcome.covered,true);
     assert.ok(outcome.uniqueFrames>20);
     assert.ok(outcome.count>0);
   }finally{await page.close();}

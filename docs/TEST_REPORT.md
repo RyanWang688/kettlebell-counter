@@ -23,3 +23,7 @@ Target precision, recall, independent duplicate rate, supported-device FPS, moti
 ### v0.1.1 · Frozen iOS media clock
 
 The camera now checks a small decoded-image fingerprint on Apple mobile paths. It can keep processing changing pixels with a static HTML media clock, and an unchanged video surface cannot supply new repetitions to the safety gate. Automated tests disable video frame callbacks and pin the media clock to zero while the stream is moving. Physical iPhone Safari, Chrome and WeChat stay **NOT VERIFIED**.
+
+### v0.1.2 · Covered game sensor
+
+Chromium passed the zero-media-clock test. The first WebKit attempt did not reach calibration completion with a 2-pixel transparent element. The current version keeps an inline video surface laid out behind a separate opaque scene layer. The optional calibration control is the only way to raise that surface above the game. Physical device verification remains separate.

@@ -68,8 +68,9 @@ h1,h2,p{margin-block-start:0}
 .settings label{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:.4rem;font-size:.88rem}
 .settings select{max-width:85px}
 .diagnostics{bottom:auto;top:121px;left:14px;right:auto;font-size:.77rem;white-space:pre-line}
-.sensor-video{display:block;position:fixed;width:2px;height:2px;left:0;bottom:0;opacity:0;pointer-events:none;z-index:5}
-.sensor-video.preview{width:min(40vw,330px);height:auto;max-height:42svh;bottom:max(15px,env(safe-area-inset-bottom));left:auto;right:16px;opacity:1;border:2px solid #eac27b;background:#14281e;object-fit:contain}
+.game::before{content:"";position:fixed;inset:0;z-index:-1;background:#14281e;pointer-events:none}
+.sensor-video{display:block;position:fixed;width:160px;height:120px;left:0;bottom:0;pointer-events:none;z-index:-2}
+.sensor-video.preview{z-index:5;width:min(40vw,330px);height:auto;max-height:42svh;bottom:max(15px,env(safe-area-inset-bottom));left:auto;right:16px;opacity:1;border:2px solid #eac27b;background:#14281e;object-fit:contain}
 @media(max-width:680px){
   .topbar{padding-inline:11px;gap:5px}
   .wordmark{font-size:.67rem;letter-spacing:.12em}

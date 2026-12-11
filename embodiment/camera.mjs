@@ -3,6 +3,8 @@ import { startPoseEngine, bounded } from '../vision.mjs';
 export class LocalCamera {
   constructor(video,onSample,onStatus) {
     this.video = video;
+    this.video.muted = true;
+    this.video.playsInline = true;
     this.onSample = onSample;
     this.onStatus = onStatus;
     this.canvas = document.createElement('canvas');

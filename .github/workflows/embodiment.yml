@@ -36,8 +36,8 @@ jobs:
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs preview/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm preview/pose-assets/
           curl -fLsS --retry 2 --max-time 60 https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task -o preview/pose-assets/pose_landmarker_lite.task
-          tar czf /tmp/kettle-quest-v0.1.1.tar.gz -C preview .
+          tar czf /tmp/kettle-quest-v0.1.2.tar.gz -C preview .
       - uses: actions/upload-artifact@v4
         with:
-          name: kettle-quest-v0.1.1
-          path: /tmp/kettle-quest-v0.1.1.tar.gz
+          name: kettle-quest-v0.1.2
+          path: /tmp/kettle-quest-v0.1.2.tar.gz

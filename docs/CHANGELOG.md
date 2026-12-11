@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.2-preview
+
+- Keep an inline camera surface behind the opaque game scene to avoid display suppression.
+- Verify the camera is covered in live gameplay and intentional calibration is the only reveal.
+
 ## v0.1.1-preview
 
 - Use decoded camera pixels when the Apple mobile media clock stalls.

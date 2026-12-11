@@ -301,6 +301,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
     video.pause();
     if (session.url) URL.revokeObjectURL(session.url);
   }
+  video.playbackRate = 1;
   if (!keepFrame) {
     video.srcObject = null;
     video.removeAttribute('src');
@@ -310,6 +311,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   }
   source.textContent = keepFrame ? '录像已停止' : '摄像头关闭';
   byId('sourceIcon').dataset.source = keepFrame ? 'video' : 'camera';
+  byId('sourceIcon').removeAttribute('title');
   indicator(kind === 'error' ? 'error' : 'idle', kind === 'error' ? '需要重试' : '等待开启', kind === 'error' ? 'warn' : 'neutral');
   cadenceReading.hidden = true;
   if (!keepVoice) {
@@ -328,6 +330,17 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   phase(message, kind);
   if (hadSession) showTraining('summary');
   if (hadSession && kind === 'error') audio.announce(['retry'], mode.value, 'goal');
+}
+
+function keepRecordingSampled(session, inferenceMs) {
+  if (!session.url) return;
+  // Keep the footage moving slowly enough to observe the phases on slower devices.
+  const rate = Math.max(.25, Math.min(1, Math.floor(105 / Math.max(inferenceMs, 1) * 4) / 4));
+  session.slowRecordingFrames = rate < video.playbackRate ? (session.slowRecordingFrames ?? 0) + 1 : 0;
+  if (session.slowRecordingFrames < 2) return;
+  video.playbackRate = rate;
+  byId('sourceIcon').title = `本地录像 · 分析速度 ${rate}×`;
+  session.slowRecordingFrames = 0;
 }
 
 function getEngine(options) {
@@ -444,10 +457,12 @@ async function start(file) {
         session.previousTime = mediaTime;
         session.processing = true;
         try {
+          const inferenceStarted = performance.now();
           const frameInput = poseFrame(session.padded, !engine.background);
           const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
           if (current !== session) return;
           session.lastResult = performance.now();
+          keepRecordingSampled(session, session.lastResult - inferenceStarted);
           if (session.stream && engine.background && !session.recovered) {
             if (landmarks?.length) session.emptyFramesSince = null;
             else {

@@ -352,6 +352,31 @@ try {
   console.log('PASS: setup switches to a viewport-sized camera and returns safely to setup');
   await ux.close();
 
+  const slowReplay = await browser.newPage();
+  const delayedVision = await readFile('dist/vision.mjs', 'utf8');
+  await slowReplay.route('**/vision.mjs', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: delayedVision.replace('export async function startPoseEngine(', 'async function realStartPoseEngine(') + `
+      export async function startPoseEngine(options) {
+        const engine = await realStartPoseEngine(options);
+        return {...engine, async sample(frame, time) {
+          const [landmarks] = await Promise.all([engine.sample(frame, time), new Promise(r => setTimeout(r, 185))]);
+          return landmarks;
+        }};
+      }
+    `
+  }));
+  await slowReplay.goto('http://127.0.0.1:' + server.address().port);
+  await slowReplay.locator('#sound').selectOption('off');
+  const slowFile = slowReplay.waitForEvent('filechooser');
+  await slowReplay.locator('#file').click();
+  await (await slowFile).setFiles('/tmp/swing-side.mp4');
+  await slowReplay.waitForFunction(() => document.querySelector('#feed').playbackRate <= .5, null, {timeout:25000});
+  await slowReplay.waitForFunction(() => /录像结束/.test(document.querySelector('#status').textContent), null, {timeout:50000});
+  assert.equal(await slowReplay.locator('#count').textContent(), '5', 'slower inference still counts all reference swings');
+  console.log('PASS: slow inference uses adaptive replay and counts all reference swings');
+  await slowReplay.close();
+
   const recovery = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });
   const vision = await readFile('dist/vision.mjs', 'utf8');
   await recovery.route('**/vision.mjs', (route) => route.fulfill({ contentType:'text/javascript', body:

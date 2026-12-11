@@ -330,7 +330,7 @@ try {
   const stage = await ux.locator('#stage').boundingBox();
   assert.deepEqual(stage, { x:0, y:0, width:390, height:844 });
   assert.equal(await ux.locator('#stop').isVisible(), true);
-  assert.equal(await ux.locator('#tracking').textContent(), '正在加载识别');
+  assert.equal(await ux.locator('#tracking').textContent(), '准备中');
   assert.equal(await ux.locator('#trackingBadge .icon-scan').isVisible(), true);
   assert.equal(await ux.locator('#sourceIcon .icon-camera').isVisible(), true);
   assert.equal(await ux.locator('#status').getAttribute('data-kind'), 'quiet');

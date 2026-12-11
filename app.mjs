@@ -112,7 +112,7 @@ function speakCue(session, key, time) {
 function showOutcome(session, result, sampleTime) {
   if (result.type !== 'rep') session.steadyRun = 0;
   if (result.type === 'limited') {
-    const message = '这次没看清完整的后摆和回落。保持肩、髋和摆动的手腕在画面内。';
+    const message = '请让肩、髋和摆动的手腕留在画面内。';
     session.feedback = { message, until: sampleTime + 1800 };
     phase(message);
     session.pendingCue = { key: 'limited', until: sampleTime + 1800 };
@@ -179,13 +179,13 @@ const presets = document.querySelectorAll('[data-goal]');
 
 const messages = {
   body: ['寻找身体', '请侧身站到画面中央，让肩、髋和摆动的手腕入镜。'],
-  shoulder: ['未看清肩部', '请把一侧肩膀留在画面上方。'],
-  hip: ['未看清髋部', '请稍微向下调整镜头，露出胯部。'],
+  shoulder: ['未看清肩部', '让一侧肩膀入镜。'],
+  hip: ['未看清髋部', '把镜头调低一点，让髋部入镜。'],
   torso: ['未看清躯干', '请侧身露出肩和髋部。'],
   distance: ['距离偏远', '请向镜头靠近一点，让上半身更清楚。'],
-  wrist: ['未看清手腕', '请让至少一只手腕的前摆和后摆都留在画面内。'],
+  wrist: ['未看清手腕', '让一只手腕的前摆和后摆都入镜。'],
   angle: ['请转身', '请转到身体侧面。'],
-  recovering: ['正在恢复追踪', '手腕短暂被遮挡，保持侧身，网页会自动恢复。'],
+  recovering: ['正在恢复追踪', '手腕被挡住了，请保持侧身。'],
   partial: ['局部取景 · 可计数', '肩、髋和手腕已识别。局部取景仍可计数。'],
   ready: ['追踪正常', '保持侧身，可以开始摆动。']
 };
@@ -207,7 +207,7 @@ function describeTracking(session, reason, time) {
   indicator(reason === 'partial' ? 'ready' : reason, label, ['ready', 'partial'].includes(reason) ? 'ready' : 'warn');
   if (!(session.feedback?.until >= time)) {
     const needsHelp = embeddedWeChat && reason === 'body' && time - session.reasonSince >= 2800;
-    phase(needsHelp ? '有画面，但微信内仍未识别到身体。可换光线更亮的位置，或在系统浏览器打开此页。' : message, ['ready', 'partial'].includes(reason) ? 'quiet' : '');
+    phase(needsHelp ? '请到亮一点的位置，或用系统浏览器打开。' : message, ['ready', 'partial'].includes(reason) ? 'quiet' : '');
   }
 }
 
@@ -339,7 +339,7 @@ function keepRecordingSampled(session, inferenceMs) {
   session.slowRecordingFrames = rate < video.playbackRate ? (session.slowRecordingFrames ?? 0) + 1 : 0;
   if (session.slowRecordingFrames < 2) return;
   video.playbackRate = rate;
-  byId('sourceIcon').title = `本地录像 · 分析速度 ${rate}×`;
+  byId('sourceIcon').title = `录像播放 ${rate}×`;
   session.slowRecordingFrames = 0;
 }
 
@@ -376,7 +376,7 @@ async function start(file) {
       video.preload = 'auto';
     } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
-      phase('等待摄像头授权。请查看浏览器的权限提示。');
+      phase('请允许访问摄像头。');
       const videoConstraints = { facingMode: { ideal: facing.querySelector(':checked').value }, frameRate: { ideal: 30 } };
       if (!directCamera) {
         videoConstraints.width = { ideal: 960 };
@@ -391,15 +391,15 @@ async function start(file) {
       session.stream = stream;
       video.srcObject = stream;
       stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
-        if (current === session) stop('摄像头已断开。重新打开摄像头即可重试。', { kind: 'error' });
+        if (current === session) stop('摄像头已断开，请重新打开。', { kind: 'error' });
       }, { once: true }));
     }
 
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
     const engineRequest = getEngine({ compatibility: mobileCamera, quality: mobileCamera ? 'full' : 'lite' });
     void engineRequest.catch(() => {});
-    phase('正在加载姿态模型…', 'quiet');
-    indicator('loading', '正在加载识别');
+    phase('准备中…', 'quiet');
+    indicator('loading', '准备中');
     if (!file) {
       await bounded(video.play(), 10000, 'Camera returned no playable frames');
       if (current !== session) return;
@@ -435,7 +435,7 @@ async function start(file) {
         stop(file ? '录像画面没有更新。请重新选择录像。' : '摄像头画面没有更新。请停止占用摄像头的应用后重试。', { kind: 'error' });
       } else if (silence > 2300) {
         indicator('recovering', '正在恢复追踪', 'warn');
-        phase('画面暂未更新，正在重新连接识别。');
+        phase('画面暂时停住了，正在恢复。');
         if (speakCue(session, 'signal', (session.sampleTime ?? 0) + silence)) session.needsReadyCue = true;
       }
     }, 750);
@@ -491,13 +491,13 @@ async function start(file) {
           engine.close();
           enginePromise = null;
           if (session.recovered) {
-            stop('姿态识别中断。请重新打开画面。', { kind: 'error' });
+            stop('计数中断，请重新打开画面。', { kind: 'error' });
             return;
           }
           session.recovered = true;
           session.switchingEngine = true;
-          indicator('recovering', '正在切换到兼容识别', 'warn');
-          phase('正在切换到兼容识别，已计次数会保留。');
+          indicator('recovering', '正在恢复', 'warn');
+          phase('正在恢复，次数已保留。');
           try {
             engine = await getEngine({ compatibility: true });
             if (current !== session) return;
@@ -509,7 +509,7 @@ async function start(file) {
             session.lastResult = session.lastCallback;
             session.switchingEngine = false;
           } catch {
-            if (current === session) stop('姿态识别无法恢复，请重新打开画面。', { kind: 'error' });
+            if (current === session) stop('无法继续计数，请重新打开画面。', { kind: 'error' });
             return;
           }
         } finally {
@@ -530,7 +530,7 @@ async function start(file) {
     };
     const cause = error.message === 'camera-permission-timeout' ? '等待摄像头授权超时。请检查浏览器的摄像头权限后重试。'
       : error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。'
-      : failures[error.name] ?? (stage.classList.contains('active') ? '画面已打开，但姿态模型启动失败。刷新页面后重试。' : '无法启动训练，请检查摄像头或录像格式后重试。');
+      : failures[error.name] ?? (stage.classList.contains('active') ? '无法开始计数，请刷新后重试。' : '无法启动训练，请检查摄像头或录像格式后重试。');
     stop(cause, { kind: 'error' });
   }
 }

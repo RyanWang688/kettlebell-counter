@@ -90,7 +90,8 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
       window.actualCameraTime=()=>clock.get.call(document.getElementById('sensorVideo'));
       HTMLVideoElement.prototype.requestVideoFrameCallback=()=>{throw Error('This test disables video-frame callbacks');};
       window.fixtureInstalled=false;
-      navigator.mediaDevices.getUserMedia=async()=>{
+      const getUserMedia=async()=>{
+        window.fixtureCalled=true;
         try{
           let source=null;
           if(useClip){
@@ -127,7 +128,8 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
           throw error;
         }
       };
-      window.fixtureInstalled=true;
+      Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia}});
+      window.fixtureInstalled=navigator.mediaDevices.getUserMedia===getUserMedia;
     },name==='WebKit');
     assert.equal(await page.evaluate(()=>window.fixtureInstalled),true);
     await page.getByRole('button',{name:'进入森林'}).click();
@@ -137,7 +139,7 @@ for(const [name,engine] of [['Chromium',browser],['WebKit',safari]])test(name+' 
         const v=document.getElementById('sensorVideo');
         return {state:document.getElementById('game').dataset.state,sensor:document.getElementById('sensor').textContent,
           message:document.getElementById('panelText').textContent,paused:v.paused,ready:v.readyState,width:v.videoWidth,
-          hasStream:Boolean(v.srcObject),track:window.fixtureStream?.getVideoTracks()[0]?.readyState,fixtureError:window.fixtureError};
+          hasStream:Boolean(v.srcObject),track:window.fixtureStream?.getVideoTracks()[0]?.readyState,fixtureError:window.fixtureError,fixtureCalled:window.fixtureCalled};
       }));
       console.log('Page errors',errors);
       throw error;

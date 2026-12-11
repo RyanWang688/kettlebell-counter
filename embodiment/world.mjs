@@ -75,7 +75,9 @@ function elbowPoint(anchor,target,upper,lower,plane) {
 export class ForestRenderer {
   forest=makeForest();
   triangles=[];
-  batch=[];
+  buffer=new Float32Array(65536);
+  batchSize=0;
+  terrain=new Map();
   aura=0;
   effect=null;
   hp=1;
@@ -83,6 +85,7 @@ export class ForestRenderer {
   reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   smooth={bend:0,knee:0,tilt:0,handX:.29,handY:-.43,charge:0,facing:1};
   zoom=0;
+  closeView=0;
   lastAt=null;
 
   constructor(canvas) {
@@ -116,34 +119,61 @@ export class ForestRenderer {
     const showBoss=combat?.stageIndex>0;
     const victory=combat?.state==='victory';
     const aim=showBoss?.5:0;
+    this.closeView+=((combat?1:0)-this.closeView)*.068;
     this.zoom+=(aim-this.zoom)*.055;
     const impulse=this.reduced?0:.066*this.impact*Math.sin(time*29);
-    this.eye=[4.45+this.zoom*.14+impulse,2.50+this.zoom*.18, -6.7+(victory?.25:0)];
-    this.look=[-.24,1.12,2.05+this.zoom*.55];
+    this.eye=[4.45-.82*this.closeView+this.zoom*.14+impulse,2.50-.27*this.closeView+this.zoom*.18,
+      -6.7+1.62*this.closeView+(victory?.25:0)];
+    this.look=[-.24,1.12-this.smooth.bend*.25,2.05+this.zoom*.55];
     this.forward=unit(sub(this.look,this.eye));
     this.right=unit(cross(this.forward,[0,1,0]));
     this.up=cross(this.right,this.forward);
   }
 
   triangle(a,b,c,color,lit=true) {
-    const normal=unit(cross(sub(b,a),sub(c,a)));
-    const shade=lit?.69+.32*Math.abs(dot(normal,[-.32,.81,-.24])):1;
-    const midpoint=mul(add(add(a,b),c),1/3);
-    const depth=dot(sub(midpoint,this.eye),this.forward);
+    const AB=sub(b,a),AC=sub(c,a);
+    const normal=lit?unit(cross(AB,AC)):null;
+    const shade=normal ? .69+.32*Math.abs(dot(normal,[-.32,.81,-.24])):1;
+    const p=[a,b,c,mul(color,shade)];
+    if(this.capturing) this.capturing.push(p);
+    else this.project(p);
+  }
+
+  project([a,b,c,tint]) {
+    const eye=this.eye, d=this.forward, r=this.right, u=this.up;
+    const az=(a[0]-eye[0])*d[0]+(a[1]-eye[1])*d[1]+(a[2]-eye[2])*d[2];
+    const bz=(b[0]-eye[0])*d[0]+(b[1]-eye[1])*d[1]+(b[2]-eye[2])*d[2];
+    const cz=(c[0]-eye[0])*d[0]+(c[1]-eye[1])*d[1]+(c[2]-eye[2])*d[2];
+    if(Math.max(az,bz,cz)<.26 || (this.useFallback&&Math.min(az,bz,cz)<.26))return;
+    const depth=(az+bz+cz)/3;
     const fog=clamp((depth-7)/26,0,.76);
-    const tint=mix(mul(color,shade),sky,fog);
-    const vertices=[a,b,c].map(point=>{
-      const ray=sub(point,this.eye);
-      const z=dot(ray,this.forward);
-      return [dot(ray,this.right)*this.fx,dot(ray,this.up)*this.fy,z*1.013-.52,z];
-    });
-    if (vertices.every(v=>v[3]<.26)) return;
-    if(this.useFallback){
-      if(vertices.some(v=>v[3]<.26)) return;
-      this.triangles.push([depth,tint,vertices]);
-    } else {
-      for(const vertex of vertices) this.batch.push(...vertex,...tint);
+    const color=mix(tint,sky,fog);
+    const vertices=this.useFallback?[]:null;
+    if(!this.useFallback&&this.batchSize+21>=this.buffer.length){
+      const next=new Float32Array(this.buffer.length*2);
+      next.set(this.buffer);
+      this.buffer=next;
     }
+    const write=(p,z)=>{
+      const x=p[0]-eye[0],y=p[1]-eye[1],k=p[2]-eye[2];
+      const cx=(x*r[0]+y*r[1]+k*r[2])*this.fx;
+      const cy=(x*u[0]+y*u[1]+k*u[2])*this.fy;
+      const clipZ=z*1.013-.52;
+      if(vertices)vertices.push([cx,cy,clipZ,z]);
+      else {
+        const i=this.batchSize;
+        this.buffer[i]=cx;
+        this.buffer[i+1]=cy;
+        this.buffer[i+2]=clipZ;
+        this.buffer[i+3]=z;
+        this.buffer[i+4]=color[0];
+        this.buffer[i+5]=color[1];
+        this.buffer[i+6]=color[2];
+        this.batchSize+=7;
+      }
+    };
+    write(a,az);write(b,bz);write(c,cz);
+    if(vertices)this.triangles.push([depth,color,vertices]);
   }
 
   quad(a,b,c,d,color,lit=true) {
@@ -183,7 +213,7 @@ export class ForestRenderer {
     }
   }
 
-  environment(time,density) {
+  environment(density) {
     const horizon=rgb(77,113,80);
     this.quad([-100,floorY,-50],[100,floorY,-50],[100,floorY,88],[-100,floorY,88],horizon,false);
     for(let i=0;i<17;i++){
@@ -203,11 +233,6 @@ export class ForestRenderer {
       }
       if(z<11 && Math.abs(x)<8) this.gem([x-.4,.13,z+.34],[.50,.33,.40],stone,5);
     }
-    for(const {x,z,s,flower,i} of this.forest.grass.slice(0,Math.floor(154*density))){
-      const bend=Math.sin(time*1.65+z+x)*s*.22;
-      this.triangle([x-s*.22,0,z],[x+s*.20,0,z+.04],[x+bend,s,z+.12],leaf[(i+2)%4],false);
-      if(flower) this.gem([x+bend,s,z+.12],[.045,.04,.044],i%2?gold:linen,4);
-    }
     for(let i=0;i<10;i++){
       const angle=i*tau/10;
       const x=Math.cos(angle)*2.31,z=5.15+Math.sin(angle)*1.78;
@@ -216,6 +241,14 @@ export class ForestRenderer {
     }
     this.ring(0,.01,5.2,2.1,.03,rgb(155,161,91));
     this.ring(0,.012,5.2,1.78,.022,rgb(143,153,91));
+  }
+
+  grass(time,density){
+    for(const {x,z,s,flower,i} of this.forest.grass.slice(0,Math.floor(154*density))){
+      const bend=Math.sin(time*1.65+z+x)*s*.22;
+      this.triangle([x-s*.22,0,z],[x+s*.20,0,z+.04],[x+bend,s,z+.12],leaf[(i+2)%4],false);
+      if(flower) this.gem([x+bend,s,z+.12],[.045,.04,.044],i%2?gold:linen,4);
+    }
   }
 
   avatar(time,pose,active,move) {
@@ -372,9 +405,17 @@ export class ForestRenderer {
     this.configureView(time,combat);
     this.fy=1.70;
     this.fx=Math.min(2.19,this.fy*H/W);
-    this.batch.length=0;
+    this.batchSize=0;
     this.triangles.length=0;
-    this.environment(time,this.useFallback?Math.min(density,.44):density);
+    const detail=this.useFallback?Math.min(density,.44):density;
+    if(!this.terrain.has(detail)){
+      this.capturing=[];
+      this.environment(detail);
+      this.terrain.set(detail,this.capturing);
+      this.capturing=null;
+    }
+    for(const triangle of this.terrain.get(detail))this.project(triangle);
+    this.grass(time,detail);
     this.avatar(time,pose,!!pose,combat?.move);
     this.enemy(time,combat);
     this.particles(time,this.useFallback?Math.min(19,sparks):sparks);
@@ -384,8 +425,8 @@ export class ForestRenderer {
       gl.viewport(0,0,W,H);
       gl.clearColor(...sky,1);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(this.batch),gl.DYNAMIC_DRAW);
-      gl.drawArrays(gl.TRIANGLES,0,this.batch.length/7);
+      gl.bufferData(gl.ARRAY_BUFFER,this.buffer.subarray(0,this.batchSize),gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES,0,this.batchSize/7);
     }
     return true;
   }

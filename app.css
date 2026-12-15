@@ -127,6 +127,10 @@ h1{font-size:clamp(1.45rem,6.8vw,2.15rem);margin-top:7px}
 .training{position:fixed;inset:0;isolation:isolate;background:#080a0a;overflow:hidden;--rail:clamp(12px,3vw,36px)}
 .stage,.stage video,.stage canvas,.scrim{position:absolute;inset:0;width:100%;height:100%}
 .stage video,.stage canvas{object-fit:contain;visibility:hidden;pointer-events:none}
+/* Crop only the preview. The video and pose overlay share source dimensions. */
+@media (max-width:900px), (hover:none) and (pointer:coarse){
+  .stage video,.stage canvas{object-fit:cover;object-position:50% 50%}
+}
 .stage.active video,.stage.active canvas{visibility:visible}
 .stage .empty{position:absolute;inset:0;display:grid;place-items:center;margin:auto;padding:20px;text-align:center;color:var(--muted)}
 .stage.active .empty{display:none}

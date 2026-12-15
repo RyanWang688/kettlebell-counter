@@ -333,6 +333,14 @@ try {
   await ux.goto('http://127.0.0.1:' + server.address().port);
   await ux.locator('#camera').click();
   await ux.locator('#stage.active').waitFor();
+  const layers = await ux.locator('#feed, #overlay').evaluateAll(nodes => nodes.map(node => {
+    const { objectFit, objectPosition } = getComputedStyle(node);
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return { objectFit, objectPosition, x, y, width, height };
+  }));
+  assert.deepEqual(layers, [0, 1].map(() => ({
+    objectFit: 'cover', objectPosition: '50% 50%', x: 0, y: 0, width: 390, height: 844
+  })), 'phone camera and pose overlay fill the same viewport without letterboxing');
   assert.equal(await ux.locator('#setup').isVisible(), false);
   const stage = await ux.locator('#stage').boundingBox();
   assert.deepEqual(stage, { x:0, y:0, width:390, height:844 });

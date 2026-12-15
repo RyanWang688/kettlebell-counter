@@ -2,7 +2,7 @@ import { CountVoice } from './count-voice.mjs';
 import { SwingCoach, referencePace } from './coach.mjs';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, cues, guidance } from './sound.mjs';
+import { TrainingAudio, cues, guidance } from './sound.mjs?v=fec586b5';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -617,7 +617,7 @@ byId('testSound').onclick = async () => {
   try {
     await audio.unlock(language);
     if (language !== mode.value || session !== current) return;
-    const played = audio.announce(['ready'], language, 'goal');
+    const played = audio.preview(language);
     soundStatus.textContent = played ? '正在试听教练语音。' :
       language === 'beep' ? '正在试听提示音。' : '教练语音暂不可用，已启用提示音。';
   } finally {
@@ -645,5 +645,3 @@ sessionMusic.onclick = () => {
 syncMusic();
 volume.oninput = syncMusic;
 window.addEventListener('pagehide', () => stop('已停止。'));
-
-

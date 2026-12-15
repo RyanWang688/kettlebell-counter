@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>壶铃训练 · 中文教练试听</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ef;color:#133c34;font-family:system-ui,"Microsoft Yahei",sans-serif}
+main{width:min(920px,94%);margin:auto;padding:24px 0 60px}
+header{display:flex;align-items:center;justify-content:space-between}h1{font-size:20px}small{font-size:13px}
+section{position:sticky;top:8px;z-index:1;background:#123f36;color:#fff;border-radius:20px;padding:22px;box-shadow:0 6px 20px #122b2515}
+#title{font-size:clamp(23px,4vw,38px);margin:12px 0;min-height:60px;display:flex;align-items:center}
+button,input{border:1px solid #d6ded5;border-radius:10px;padding:11px 14px;background:#fff;color:inherit;font:inherit;cursor:pointer}
+button:hover{border-color:#178965}button.active{color:white;background:#16725b}
+section button,section input{color:#113b32;border:none}#play{background:#d5f583;font-weight:700}
+nav,footer{display:flex;flex-wrap:wrap;gap:8px}nav{margin:22px 0 14px}
+#grid{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}#grid button{padding:12px 0;font-variant-numeric:tabular-nums}
+#grid.cues{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}#grid.cues button{text-align:left;padding:14px}
+input{width:88px}form{display:flex;gap:5px;margin-left:auto}
+@media(max-width:650px){#grid{grid-template-columns:repeat(5,1fr)}form{margin:0}section{padding:16px}button{padding:10px}header small{font-size:11px}}
+</style>
+<main><header><h1>壶铃训练 · 中文教练</h1><small>Serena　/　522 条</small></header>
+<section><small id="status">连贯版 2 · 普通话女声　·　点击下方任意一条试听</small>
+<strong id="title">一</strong>
+<footer><button id="play">从这里连播</button><button id="stop">停止</button><button id="again">单条重听</button>
+<form><input type="number" id="num" aria-label="输入次数" min="1" max="500" required placeholder="1–500"><button>跳转试听</button></form></footer></section>
+<nav></nav><div id="grid"></div></main>
+<script>
+const lines=__LINES__,index=__INDEX__,keys=Object.keys(lines),$=q=>document.querySelector(q);
+let ctx,buffer,source,current=0,token=0,tab=-1;
+function group(g){
+ tab=g;
+ document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('active',i===g));
+ const grid=$('#grid');grid.replaceChildren();grid.className=g===5?'cues':'';
+ keys.slice(g*100,g*100+100).forEach((k,j)=>{
+  const b=document.createElement('button'),i=g*100+j;
+  b.textContent=g===5?lines[k]:k;b.title=lines[k];b.dataset.id=i;b.onclick=()=>speak(i,false);
+  b.classList.toggle('active',current===i);grid.append(b);
+ });
+}
+let frame;
+function halt(){
+ ++token;cancelAnimationFrame(frame);
+ if(source){source.onended=null;source.stop();source=null}
+ $('#status').textContent='已停止　·　'+(current+1)+' / 522';
+}
+function show(i,prefix){
+ current=i;
+ const key=keys[i],g=Math.floor(i/100);
+ if(g!==tab)group(g);
+ document.querySelectorAll('#grid button').forEach(b=>b.classList.toggle('active',+b.dataset.id===i));
+ $('#title').textContent=lines[key].replace(/。$/,'');
+ $('#status').textContent=prefix+(i+1)+' / 522　·　'+(i<500?'第 '+key+' 次':'教练提示');
+}
+async function speak(i,cont){
+ halt();const request=token;
+ show(i,'正在准备　');
+ try{
+ ctx??=new AudioContext({sampleRate:24000});await ctx.resume();
+ buffer??=ctx.decodeAudioData(Uint8Array.from(atob('__DATA__'),s=>s.charCodeAt(0)).buffer);
+ const data=await buffer;if(request!==token)return;
+ source=ctx.createBufferSource();source.buffer=data;source.connect(ctx.destination);
+ const [offset,duration]=index[keys[i]],start=ctx.currentTime+.02;
+ // One continuous source drives playback. Only the highlight uses animation frames.
+ const tick=()=>{
+   if(request!==token)return;
+   const position=offset+ctx.currentTime-start;
+   while(i+1<keys.length&&index[keys[i+1]][0]<=position)i++;
+   if(i!==current)show(i,'连续播放　');
+   frame=requestAnimationFrame(tick);
+ };
+ source.onended=()=>{
+   if(request!==token)return;
+   cancelAnimationFrame(frame);source=null;
+   show(cont?keys.length-1:i,'播放完毕　');
+ };
+ show(i,cont?'连续播放　':'单条试听　');
+ if(cont){source.start(start,offset);tick()}
+ else source.start(start,offset,duration);
+ }catch(e){$('#status').textContent='无法播放，请用 Chrome 或 Edge 打开此文件。';buffer=null}
+}
+['1–100','101–200','201–300','301–400','401–500','教练提示'].forEach((t,i)=>{
+ const b=document.createElement('button');b.textContent=t;b.onclick=()=>group(i);$('nav').append(b)
+});group(0);
+$('#play').onclick=()=>speak(Math.floor(current/100)===tab?current:tab*100,true);
+$('#stop').onclick=halt;$('#again').onclick=()=>speak(current,false);
+$('form').onsubmit=e=>{e.preventDefault();speak(Number($('#num').value)-1,false)};
+</script></html>

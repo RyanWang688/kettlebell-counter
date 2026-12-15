@@ -6,7 +6,8 @@ import { chromium, webkit } from 'playwright';
 
 const mime = { '.html': 'text/html', '.mjs': 'text/javascript', '.json': 'application/json', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.task': 'application/octet-stream', '.webm': 'video/webm', '.css': 'text/css', '.js': 'text/javascript' };
 const server = createServer(async (request, response) => {
-  const route = request.url === '/' ? '/index.html' : request.url;
+  const pathname = new URL(request.url, 'http://localhost').pathname;
+  const route = pathname === '/' ? '/index.html' : pathname;
   try {
     const body = await readFile(route === '/test-portrait.webm' ? '/tmp/swing-portrait.webm' : join('dist', route));
     response.writeHead(200, { 'content-type': mime[extname(route)] ?? 'application/octet-stream' });
@@ -237,7 +238,7 @@ try {
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
     if ((await page.locator('#status').textContent()).includes('目标达成')) {
-      const offset = await page.evaluate(() => fetch('/audio/zh-guide.json').then(r => r.json()).then(index => index.done[0]));
+      const offset = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()).then(index => index.done[0]));
       await page.waitForFunction((offset) => window.coachEvents.clips.at(-1) === offset, offset, {timeout:8000});
     }
     const count = Number(await page.locator('#count').textContent());
@@ -253,7 +254,7 @@ try {
     const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh.mp3').then(r=>r.arrayBuffer())]);
     return { entries: Object.keys(index).length, bytes: bytes.byteLength };
   });
-  assert.equal(pack.entries, 50, 'Mandarin counting uses the newly rendered pack');
+  assert.equal(pack.entries, 522, 'Mandarin counting uses the newly rendered pack');
   assert.ok(pack.bytes > 30000, 'Mandarin counting MP3 is substantial');
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   await seedCount(page, 47);
@@ -290,7 +291,7 @@ try {
   assert.ok(partial.events.feedback.some(([, line]) => /局部取景仍可计数/.test(line)), 'crop actually exercises partial framing');
   const insufficient = await playback('insufficient', 50);
   assert.equal(insufficient.count, 0);
-  const guide = await page.evaluate(() => fetch('/audio/zh-guide.json').then(r => r.json()));
+  const guide = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()));
   for (const key of ['body','shoulder','hip','torso','wrist','angle','ready','fast','slow','signal','retry']) {
     assert.ok(guide[key]?.[1] > .15, 'missing coach guidance ' + key);
   }
@@ -481,7 +482,7 @@ try {
     ]);
     const audio = new TrainingAudio(() => {});
     await audio.unlock('zh');
-    const { index: guide } = audio.packs.get('zh-guide');
+    const { index: guide } = audio.packs.get('zh');
     const counts = new CountVoice(audio);
     const events = window.coachEvents.clips;
     const first = events.length;

@@ -20,66 +20,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
       - name: Check swing recognition with controlled landmark sequences
-        run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs
-      - name: Restore bilingual coach audio
-        id: coach-audio
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            dist/audio/en.*
-            dist/audio/zh.json
-            dist/audio/zh.mp3
-          key: kokoro-audio-v1-${{ hashFiles('build_audio.py', 'sound.mjs') }}
+        run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs voice.test.mjs
       - name: Install media and browser tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
           npm install --no-save playwright@1.58.2 @mediapipe/tasks-vision@0.10.21
           npx playwright install --with-deps chromium webkit
-      - name: Render bilingual coach voice
-        if: steps.coach-audio.outputs.cache-hit != 'true'
+      - name: Install reviewed Mandarin and existing English recordings
         run: |
-          python -m pip install 'torch==2.7.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'kokoro==0.9.4' 'misaki[zh]'
-          phrases="$(node --input-type=module -e "import {cues,guidance,numberParts} from './sound.mjs'; console.log(JSON.stringify({...cues,...guidance,...numberParts}))")"
-          python build_audio.py "$phrases" dist/audio
-      - name: Cache rendered voice for the verified production build
-        if: steps.coach-audio.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            dist/audio/en.*
-            dist/audio/zh.json
-            dist/audio/zh.mp3
-          key: ${{ steps.coach-audio.outputs.cache-primary-key }}
-      - name: Restore the unified Mandarin voice
-        id: qwen-guide
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            dist/audio/zh.*
-            dist/audio/zh-guide.*
-          key: qwen-playful-v1-${{ hashFiles('build_qwen.py', 'sound.mjs') }}
-      - name: Render the unified Mandarin voice
-        if: steps.qwen-guide.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get install -y --no-install-recommends sox
-          python -m pip install 'torch==2.7.1' 'torchaudio==2.7.1' --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'qwen-tts==0.1.1'
-          phrases="$(node --input-type=module -e "import {cues,guidance,numberParts} from './sound.mjs'; console.log(JSON.stringify({...cues,...guidance,...numberParts}))")"
-          python build_qwen.py "$phrases" dist/audio --natural
-      - name: Cache the unified Mandarin voice
-        if: steps.qwen-guide.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            dist/audio/zh.*
-            dist/audio/zh-guide.*
-          key: ${{ steps.qwen-guide.outputs.cache-primary-key }}
+          mkdir -p dist/audio
+          cp audio/{zh,en}.{json,mp3} dist/audio/
       - name: Assemble public site
         run: |
           cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js quest.html quest.css quest.mjs quest-motion.mjs dist/

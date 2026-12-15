@@ -41,16 +41,13 @@ export const numberParts = {
 };
 
 function numberClips(key, language) {
+  if (language === 'zh') return [key];
   if (!/^\d+$/.test(key) || Number(key) <= 50 || Object.hasOwn(numberParts, key)) return [key];
   const number = Number(key);
   const hundred = Math.floor(number / 100) * 100;
   const remainder = number % 100;
   const words = hundred ? [String(hundred)] : [];
-  if (hundred && remainder < 10 && language === 'zh') words.push('zero');
-  if (hundred && remainder >= 10 && remainder < 20 && language === 'zh') {
-    words.push('tenPrefix');
-    if (remainder > 10) words.push(String(remainder - 10));
-  } else if (remainder <= 50 || remainder % 10 === 0) {
+  if (remainder <= 50 || remainder % 10 === 0) {
     words.push(String(remainder));
   } else {
     words.push(String(remainder - remainder % 10), String(remainder % 10));
@@ -81,20 +78,21 @@ export class TrainingAudio {
       this.music.connect(this.context.destination);
     }
     void this.context.resume().catch(() => {});
-    if (language === 'zh') return Promise.all([this.loadPack('zh'), this.loadPack('zh-guide')]);
+    if (language === 'zh') return this.loadPack('zh');
     if (language === 'en') return this.loadPack('en');
   }
 
   loadPack(language) {
     if (this.packs.has(language)) return this.packs.get(language).ready;
+    const version = language === 'zh' ? '?v=fec586b5' : '';
     const entry = {};
     this.packs.set(language, entry);
     entry.ready = Promise.all([
-      fetch(`./audio/${language}.json`).then((response) => {
+      fetch(`./audio/${language}.json${version}`).then((response) => {
         if (!response.ok) throw new Error('Missing voice index');
         return response.json();
       }),
-      fetch(`./audio/${language}.mp3`).then((response) => {
+      fetch(`./audio/${language}.mp3${version}`).then((response) => {
         if (!response.ok) throw new Error('Missing voice audio');
         return response.arrayBuffer();
       }).then((buffer) => this.context.decodeAudioData(buffer))
@@ -182,6 +180,16 @@ export class TrainingAudio {
     }
   }
 
+  preview(language) {
+    if (language !== 'zh') return this.announce(['ready'], language, 'goal');
+    // The reviewed pauses are already in the audio between 8 and 13.
+    const pack = this.packs.get('zh');
+    const first = pack?.index?.['8'];
+    const last = pack?.index?.['13'];
+    if (!first || !last) return this.announce(['ready'], language, 'goal');
+    return this.playClips([{buffer: pack.buffer, timing: [first[0], last[0] + last[1] - first[0]], gap: 0}], 'preview');
+  }
+
   announce(keys, language, kind = 'cue') {
     const context = this.context;
     if (!context || context.state !== 'running' || language === 'off') return false;
@@ -190,10 +198,9 @@ export class TrainingAudio {
     if (busy && kind !== 'goal' && (kind === 'cue' || this.voiceKind === 'cue')) return false;
 
     const clips = keys.flatMap((key) => {
-      const preferred = language === 'zh' ? this.packs.get('zh-guide') : null;
-      const words = preferred?.index?.[key] ? [key] : numberClips(key, language);
+      const words = numberClips(key, language);
       return words.map((word, index) => {
-        const pack = preferred?.index?.[word] ? preferred : this.packs.get(language);
+        const pack = this.packs.get(language);
         return { buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .075 : .012 };
       });
     });
@@ -206,7 +213,14 @@ export class TrainingAudio {
       return language === 'beep';
     }
 
+    return this.playClips(clips, kind);
+  }
+
+  playClips(clips, kind) {
+    const context = this.context;
+    if (context?.state !== 'running') return false;
     this.cancelVoice();
+    const now = context.currentTime;
     let time = now + .02;
     for (const { buffer, timing: [offset, duration], gap } of clips) {
       const source = context.createBufferSource();

@@ -1,4 +1,4 @@
-"""Render two small, locally playable coach voice packs with Kokoro-82M."""
+"""Render the English coach voice pack with Kokoro-82M."""
 
 import json
 import subprocess
@@ -15,14 +15,6 @@ RATE = 24000
 REPO = "hexgrad/Kokoro-82M"
 CI_PHRASES = json.loads(sys.argv[1])
 DESTINATION = Path(sys.argv[2])
-
-
-def chinese_number(number):
-    digits = "零一二三四五六七八九"
-    if number < 10:
-        return digits[number]
-    tens, units = divmod(number, 10)
-    return (digits[tens] if tens > 1 else "") + "十" + (digits[units] if units else "")
 
 
 def english_number(number):
@@ -75,5 +67,4 @@ if __name__ == "__main__":
     DESTINATION.mkdir(parents=True, exist_ok=True)
     torch.set_num_threads(2)
     model = KModel(repo_id=REPO).to("cpu").eval()
-    render_pack("zh", "z", "zf_xiaoxiao", chinese_number, 0, model)
     render_pack("en", "a", "af_heart", english_number, 1, model)

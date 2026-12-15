@@ -9,6 +9,8 @@ export class SwingCoach {
 
   clearCycle() {
     this.lastObservedAt = null;
+    this.frameMs = null;
+    this.missingFrames = 0;
     this.offAngleSince = null;
     this.lastOffAngle = null;
     this.setupSince = null;
@@ -24,14 +26,26 @@ export class SwingCoach {
   update(pose, now) {
     const observed = pose?.sideways && pose.wristObserved !== false;
     const gap = now - (this.lastObservedAt ?? now);
+    // At 5–7 fps one missed inference spans 286–400 ms. Estimate the
+    // normal sample spacing from adjacent observations, never from a stall.
+    const missed = this.missingFrames;
+    if (observed && !missed && gap > 0 && gap <= 230) {
+      this.frameMs = this.frameMs === null ? gap : .75 * this.frameMs + .25 * gap;
+    }
     if (gap > 255) {
       const swing = this.attempt;
       // A brief stall can bridge only a verified backswing and top into a newly observed return.
       const observedReturn = observed && pose.height - swing?.peak > .22;
       const completeEvidence = swing?.hinge && swing.extension &&
         (this.lastOffAngle === null || this.lastOffAngle < swing.startedAt);
-      if (!(gap <= 420 && completeEvidence && (!pose || observedReturn))) this.clearCycle();
+      const sparseSample = observed && pose.wristObserved === true && missed === 1 &&
+        swing?.hinge && this.frameMs >= 120 && gap <= 2.25 * this.frameMs &&
+        (this.lastOffAngle === null || this.lastOffAngle < swing.startedAt);
+      const sparseRecovery = sparseSample && (!swing.extension ||
+        (swing.observedTop && pose.upright && pose.reach >= .78 && pose.height <= .32));
+      if (!(gap <= 420 && (sparseRecovery || (completeEvidence && (!pose || observedReturn))))) this.clearCycle();
     }
+    this.missingFrames = observed ? 0 : this.missingFrames + 1;
     if (!pose) return null;
     if (!pose.sideways) {
       this.offAngleSince ??= now;
@@ -72,6 +86,15 @@ export class SwingCoach {
       swing.peakAt = now;
     }
     const extended = pose.upright && pose.reach > .53 && pose.height <= .61 && now - swing.bottomAt >= 125;
+    // A fast swing can cross the entire top window in one sample. Require
+    // a second real, extended arm observation on the way down in that case.
+    const sparseTop = swing.topSince !== null && now - swing.topSince >= 60 &&
+      now - swing.topSince <= 220 && !missed && swing.observedTop &&
+      pose.wristObserved === true && pose.upright && pose.reach >= .72 &&
+      pose.height <= .9 && pose.height - swing.peak > .22;
+    if (sparseTop) swing.extension = true;
+    swing.observedTop = extended && pose.wristObserved === true && pose.reach >= .78 &&
+      pose.height <= .32 && swing.hinge;
     swing.topSince = extended ? swing.topSince ?? now : null;
     if (swing.topSince !== null && now - swing.topSince >= 24) swing.extension = true;
 

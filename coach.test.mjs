@@ -124,3 +124,56 @@ test('ignores a false return on the way up and counts the real return', () => {
   assert.deepEqual(samples.map(([pose, time]) => coach.update(pose, time)).filter(Boolean),
     [{type:'rep', count:1}]);
 });
+
+test('a real downswing confirms a sparse high point, but a wrist glitch cannot', () => {
+  const bottom = { ...backswing, lean: 36, wristObserved: true };
+  const high = { ...peak, wristObserved: true };
+  const returned = { ...falling, height: .73, wristObserved: true };
+  for (const [end, valid] of [[returned, true], [{...returned, wristObserved:false}, false],
+    [{...returned, upright:false}, false], [{...returned, reach:.3}, false]]) {
+    const coach = new SwingCoach();
+    coach.update(bottom, 0);
+    coach.update({...rising, wristObserved:true}, 100);
+    coach.update(high, 200);
+    coach.update(end, 300);
+    assert.equal(coach.count, Number(valid));
+  }
+});
+
+test('low frame rate tolerates one missing sample but never bridges a long disappearance', () => {
+  for (const missing of [1, 2]) {
+    const coach = new SwingCoach();
+    const bottom = {...backswing, lean:36, wristObserved:true};
+    const high = {...peak, wristObserved:true};
+    for (let n=0; n<4; n++) coach.update(bottom, n*160);
+    for (let n=0; n<missing; n++) coach.update(null, 640+n*160);
+    const t=640+missing*160;
+    coach.update(high,t);
+    coach.update(high,t+160);
+    coach.update({...falling,wristObserved:true},t+320);
+    assert.equal(coach.count, missing===1 ? 1 : 0);
+  }
+});
+
+test('varied sample alignment and changing cadence count one rep per complete cycle', () => {
+  const tempos = [20,30,40,50,60,75,60,45,30,20];
+  for (const fps of [8,12,15,24,30,60]) {
+    for (const phase of [0,.25,.5,.75]) {
+      const coach = new SwingCoach();
+      let t = phase*1000/fps, start=0;
+      for (const tempo of tempos) {
+        const period = 60000/tempo;
+        const before = coach.count;
+        while (t<start+period) {
+          const part=(t-start)/period;
+          const pose = part<.23 ? backswing : part<.37 ? rising :
+            part<.61 ? peak : part<.8 ? falling : rising;
+          coach.update({...pose, wristObserved:true, lean:pose===backswing?36:8}, t);
+          t+=1000/fps;
+        }
+        assert.equal(coach.count,before+1,JSON.stringify({fps,phase,tempo}));
+        start+=period;
+      }
+    }
+  }
+});

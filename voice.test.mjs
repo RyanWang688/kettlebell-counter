@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TrainingAudio,cues,guidance} from './sound.mjs';
+import {TrainingAudio,cues,guidance,rewards} from './sound.mjs';
 
 import { CountVoice } from './count-voice.mjs';
 
@@ -18,7 +18,7 @@ test('Mandarin plays one intact buffer range per utterance', () => {
   };
   audio.music = {gain:{cancelScheduledValues(){}, setTargetAtTime(){}}};
   audio.packs.set('zh',{index,buffer:{}});
-  const keys = [...Array.from({length:500},(_,i)=>String(i+1)), ...Object.keys(cues), ...Object.keys(guidance)];
+  const keys = [...Array.from({length:500},(_,i)=>String(i+1)), ...Object.keys(cues), ...Object.keys(guidance), ...Object.keys(rewards)];
   assert.deepEqual(Object.keys(index),keys);
   assert.equal(audio.preview('zh'),true);
   assert.deepEqual(starts.splice(0),[[index[8][0],index[13][0]+index[13][1]-index[8][0]]]);
@@ -138,4 +138,20 @@ test('a fast start retains the latest count while the speech pack decodes', asyn
   ready();
   await Promise.resolve();
   assert.deepEqual(keys(), ['2']);
+});
+
+test('50 and 100 survive fast reps and still coalesce stale numbers', async () => {
+  for (const [count, reward] of [[50,'fifty'],[100,'hundred']]) {
+    const {counts, sources, finish, keys} = createVoiceHarness();
+    counts.announce([String(count-1)], 'zh');
+    counts.announce([String(count),reward], 'zh', 'milestone');
+    counts.announce([String(count+1)], 'zh');
+    counts.announce([String(count+2)], 'zh');
+    await finish(0);
+    await finish(1);
+    assert.deepEqual(keys(),[String(count-1),String(count),reward]);
+    await finish(2);
+    assert.equal(keys().at(-1),String(count+2));
+    assert.ok(sources.every(s=>!s.stopped));
+  }
 });

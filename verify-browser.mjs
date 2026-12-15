@@ -20,7 +20,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 // Keep camera and audio regression runs short while exercising real 50+ goals.
 async function seedCount(page, count) {
   await page.evaluate(async (count) => {
-    const { SwingCoach } = await import('/coach.mjs');
+    const { SwingCoach } = await import('/coach.mjs?v=swing2');
     const update = SwingCoach.prototype.update;
     SwingCoach.prototype.update = function (...args) {
       this.count = count;
@@ -93,7 +93,7 @@ try {
   page.on('pageerror', (error) => console.log('Page exception:', error.message));
   page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
   const coachModule = await readFile('dist/coach.mjs','utf8');
-  await page.route('**/coach.mjs', (route) => route.fulfill({
+  await page.route('**/coach.mjs?v=swing2', (route) => route.fulfill({
     contentType: 'text/javascript',
     body: coachModule.replace('  update(pose, now) {', `  update(pose, now) {
     window.poseDebug?.push([Math.round(now), pose?.sideways ? [
@@ -238,7 +238,8 @@ try {
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
     if ((await page.locator('#status').textContent()).includes('目标达成')) {
-      const offset = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()).then(index => index.done[0]));
+      const offset = await page.evaluate(goal => fetch('/audio/zh.json').then(r => r.json())
+        .then(index => index[goal === 50 ? 'fifty' : goal === 100 ? 'hundred' : 'done'][0]), goal);
       await page.waitForFunction((offset) => window.coachEvents.clips.at(-1) === offset, offset, {timeout:8000});
     }
     const count = Number(await page.locator('#count').textContent());
@@ -254,7 +255,7 @@ try {
     const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh.mp3').then(r=>r.arrayBuffer())]);
     return { entries: Object.keys(index).length, bytes: bytes.byteLength };
   });
-  assert.equal(pack.entries, 522, 'Mandarin counting uses the newly rendered pack');
+  assert.equal(pack.entries, 524, 'Mandarin counting uses the newly rendered pack');
   assert.ok(pack.bytes > 30000, 'Mandarin counting MP3 is substantial');
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   await seedCount(page, 47);

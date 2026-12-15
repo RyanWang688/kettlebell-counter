@@ -16,7 +16,7 @@ nav,footer{display:flex;flex-wrap:wrap;gap:8px}nav{margin:22px 0 14px}
 input{width:88px}form{display:flex;gap:5px;margin-left:auto}
 @media(max-width:650px){#grid{grid-template-columns:repeat(5,1fr)}form{margin:0}section{padding:16px}button{padding:10px}header small{font-size:11px}}
 </style>
-<main><header><h1>壶铃训练 · 中文教练</h1><small>Serena　/　522 条</small></header>
+<main><header><h1>壶铃训练 · 中文教练</h1><small>Serena　/　524 条</small></header>
 <section><small id="status">连贯版 2 · 普通话女声　·　点击下方任意一条试听</small>
 <strong id="title">一</strong>
 <footer><button id="play">从这里连播</button><button id="stop">停止</button><button id="again">单条重听</button>
@@ -39,7 +39,7 @@ let frame;
 function halt(){
  ++token;cancelAnimationFrame(frame);
  if(source){source.onended=null;source.stop();source=null}
- $('#status').textContent='已停止　·　'+(current+1)+' / 522';
+ $('#status').textContent='已停止　·　'+(current+1)+' / 524';
 }
 function show(i,prefix){
  current=i;
@@ -47,7 +47,7 @@ function show(i,prefix){
  if(g!==tab)group(g);
  document.querySelectorAll('#grid button').forEach(b=>b.classList.toggle('active',+b.dataset.id===i));
  $('#title').textContent=lines[key].replace(/。$/,'');
- $('#status').textContent=prefix+(i+1)+' / 522　·　'+(i<500?'第 '+key+' 次':'教练提示');
+ $('#status').textContent=prefix+(i+1)+' / 524　·　'+(i<500?'第 '+key+' 次':'教练提示');
 }
 async function speak(i,cont){
  halt();const request=token;

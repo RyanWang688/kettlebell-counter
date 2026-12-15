@@ -1,7 +1,7 @@
 # Mandarin coach · Serena
 
 The app uses audio/zh.mp3 and audio/zh.json. Every number from 1 through 500
-plays from a single intact recording, including 两百 for 200. The 22 spoken
+plays from a single intact recording, including 两百 for 200. The 24 spoken
 cues include conversational variants of the on-screen instructions.
 The speaker is Serena from [Qwen3-TTS-12Hz-1.7B-CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice).
 The model was used for inference with style instructions. No Serena weights
@@ -23,7 +23,7 @@ node --test voice.test.mjs
 ```
 
 Serena recorded the opening in overlapping sequences. Counts 10–14 come from a single 8–14 take and 15–24 come from the same 15–24 take.
-The 174 selected readings are stored in continuous.flac with sample offsets
+The 174 selected counts and two recorded rewards are stored in continuous.flac with sample offsets
 and lengths in continuous.json. These take priority over the individual
 readings. Cuts are between whole numbers only. The MP3 index controls
 single-count playback during training. Continuous preview plays the same
@@ -41,6 +41,10 @@ gap (ms).
 The local Paraformer check first transcribes isolated clips. If a numeral
 is ambiguous, it retries it between two other counts and requires an exact
 transcript of the entire sequence. Context retries are flagged in the report.
-On this build all 500 counts matched. Of 22 coaching cues, 19 matched exactly.
-The three remaining cues (hip, torso, limited) were reviewed by ear. The
-recognizer wrote 宽关节 for 髋关节, pronounced identically in Mandarin.
+On this build all 500 counts matched. Of 24 coaching cues, 20 matched exactly.
+The three framing cues (hip, torso, limited) and the 50-rep reward were reviewed by ear. The recognizer wrote 宽关节 for 髋关节 and 伊力 for 毅力.
+
+The 50th and 100th counts use their own encouragement in Mandarin, including
+when they are also the target or halfway mark. A milestone waits for the
+current phrase to finish and takes precedence over ordinary pending counts.
+A final goal supersedes any reward that has not yet started.

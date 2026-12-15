@@ -99,7 +99,7 @@ for k in lines:
 if "--preview" in sys.argv:
     report = {k: measure(k, x) for k, x in zip(idx, chunks[::2])}
 else:
-    assert len(idx) == 522
+    assert len(idx) == 524
     dest = Path("audio")
     dest.mkdir(exist_ok=True)
     sf.write(

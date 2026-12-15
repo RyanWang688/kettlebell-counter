@@ -8,13 +8,21 @@ export class CountVoice {
 
   announce(keys, language, kind = 'count', onStart) {
     if (language === 'off' || this.pending?.kind === 'goal') return;
-    this.pending = { keys, language, kind, onStart };
+    const request = { keys, language, kind, onStart };
+    if (kind === 'milestone') {
+      this.reward = request;
+      this.pending = null;
+    } else {
+      if (kind === 'goal') this.reward = null;
+      this.pending = request;
+    }
     this.flush();
   }
 
   flush() {
-    if (!this.pending || this.waiting) return;
-    const { keys, language, kind, onStart } = this.pending;
+    const next = this.reward || this.pending;
+    if (!next || this.waiting) return;
+    const { keys, language, kind, onStart } = next;
     const pack = this.audio.packs.get(language);
     const barrier = this.audio.finished || (!pack?.buffer && !pack?.failed && pack?.ready);
     if (barrier) {
@@ -26,11 +34,14 @@ export class CountVoice {
       });
       return;
     }
-    this.pending = null;
+    if (this.reward) this.reward = null;
+    else this.pending = null;
     if (this.audio.announce(keys, language, kind)) onStart?.();
+    if (this.pending) this.flush();
   }
 
   clear() {
+    this.reward = null;
     this.waiting = null;
     this.pending = null;
   }

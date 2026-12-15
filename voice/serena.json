@@ -2086,5 +2086,13 @@
  "retry": [
   "coach4",
   "先停一下，检查设备后再试一次。"
+ ],
+ "fifty": [
+  "milestones",
+  "好样的，真有毅力！"
+ ],
+ "hundred": [
+  "milestones",
+  "太棒了，真了不起！"
  ]
 }

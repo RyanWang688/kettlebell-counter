@@ -24,7 +24,7 @@ page = page.replace(
     "__DATA__", base64.b64encode(Path("audio/zh.mp3").read_bytes()).decode()
 )
 (dest / "listen.html").write_text(page, encoding="utf8")
-with zipfile.ZipFile(dest / "zh-522.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:
+with zipfile.ZipFile(dest / "zh-524.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:
     for k, t in lines.items():
         name = f"counts/{int(k):03}" if k.isdigit() else f"coach/{k}"
         z.write(root / "clean" / (k + ".wav"), name + "-" + t.rstrip("。") + ".wav")
@@ -103,3 +103,4 @@ shutil.copyfile("audio/zh.mp3", dest / "all.mp3")
 playlist("opening", range(1, 31))
 playlist("transition", range(8, 27))
 playlist("coach", list(lines)[500:])
+playlist("milestones", [50, "fifty", 100, "hundred"])

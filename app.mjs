@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs?v=ended1';
-import { SwingCoach, referencePace } from './coach.mjs';
+import { CountVoice } from './count-voice.mjs?v=swing2';
+import { SwingCoach, referencePace } from './coach.mjs?v=swing2';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, cues, guidance } from './sound.mjs?v=ended1';
+import { TrainingAudio, cues, guidance, rewards } from './sound.mjs?v=swing2';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -49,14 +49,14 @@ const milestones = {
   goal: '挑战完成！'
 };
 
-function celebrate(session, milestone) {
+function celebrate(session, milestone, message = milestones[milestone]) {
   session.celebrated ??= new Set();
   if (session.celebrated.has(milestone)) return;
   session.celebrated.add(milestone);
   clearTimeout(celebrationTimer);
   celebration.hidden = false;
   celebration.dataset.milestone = milestone;
-  byId('celebrationText').textContent = milestones[milestone];
+  byId('celebrationText').textContent = message;
   celebrationTimer = setTimeout(() => { celebration.hidden = true; }, 1900);
 }
 byId('referencePace').textContent = referencePace.target;
@@ -140,10 +140,20 @@ function showOutcome(session, result, sampleTime) {
     cadenceReading.value = `${result.spm} 次/分钟${result.pace === 'fast' ? ' · 偏快' : result.pace === 'slow' ? ' · 偏慢' : ''}`;
     cadenceReading.dataset.pace = result.pace ?? 'steady';
   }
+  const reward = count === 50 ? 'fifty' : count === 100 ? 'hundred' : null;
+  const praise = reward ? rewards[reward] : '';
+  const spokenReward = mode.value === 'zh' ? reward : null;
   if (count >= activeGoal) {
-    countVoice.announce([String(count), 'done'], mode.value, 'goal');
-    stop(`目标达成！完成 ${count} 次。`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
-    celebrate(session, 'goal');
+    countVoice.announce([String(count), spokenReward || 'done'], mode.value, 'goal');
+    stop(`目标达成！完成 ${count} 次。${praise}`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
+    celebrate(session, 'goal', praise || milestones.goal);
+    return;
+  }
+  if (reward) {
+    celebrate(session, reward, `${count} 次 · ${praise}`);
+    countVoice.announce([String(count), spokenReward || 'eggSteady'], mode.value, 'milestone');
+    session.feedback = { message: praise, kind: 'quiet', until: sampleTime + 1800 };
+    phase(praise, 'quiet');
     return;
   }
   session.steadyRun = result.spm && !result.pace ? (session.steadyRun ?? 0) + 1 : 0;
@@ -342,7 +352,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
 function keepRecordingSampled(session, inferenceMs) {
   if (!session.url) return;
   // Keep the footage moving slowly enough to observe the phases on slower devices.
-  const rate = Math.max(.25, Math.min(1, Math.floor(105 / Math.max(inferenceMs, 1) * 4) / 4));
+  const rate = Math.max(.25, Math.min(1, Math.floor(85 / Math.max(inferenceMs, 1) * 4) / 4));
   session.slowRecordingFrames = rate < video.playbackRate ? (session.slowRecordingFrames ?? 0) + 1 : 0;
   if (session.slowRecordingFrames < 2) return;
   video.playbackRate = rate;
@@ -456,8 +466,9 @@ async function start(file) {
       if (current !== session) return;
       session.lastCallback = performance.now();
       const mediaTime = info?.mediaTime ?? video.currentTime;
+      // A 34 ms threshold skips alternate frames on a 30 Hz camera.
       const frameDue = directCamera
-        ? now - (session.lastSampleAt ?? -Infinity) >= 34
+        ? now - (session.lastSampleAt ?? -Infinity) >= 31
         : mediaTime !== session.previousTime;
       if (video.readyState >= 2 && video.videoWidth && video.videoHeight && frameDue) {
         session.lastSampleAt = now;
@@ -570,7 +581,15 @@ for (const [id, shift] of [['decrease', -1], ['increase', 1]]) {
 byId('reset').onclick = () => {
   coach.count = 0;
   coach.clearCycle();
-  if (current) current.feedback = null;
+  if (current) {
+    current.feedback = null;
+    current.pendingCue = null;
+    current.celebrated?.clear();
+    current.steadyRun = 0;
+    current.spokenCue = null;
+  }
+  clearTimeout(celebrationTimer);
+  celebration.hidden = true;
   renderCount();
   countVoice.clear();
   audio.cancelVoice();

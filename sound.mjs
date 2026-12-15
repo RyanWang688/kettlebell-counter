@@ -26,6 +26,11 @@ export const guidance = {
   retry: ['训练已中断，请检查设备后重试。', 'Training stopped. Check the device and try again.']
 };
 
+export const rewards = {
+  fifty: '好样的，真有毅力！',
+  hundred: '太棒了，真了不起！'
+};
+
 export const numberParts = {
   zero: ['零', 'zero'],
   tenPrefix: ['一十', 'ten'],
@@ -84,7 +89,7 @@ export class TrainingAudio {
 
   loadPack(language) {
     if (this.packs.has(language)) return this.packs.get(language).ready;
-    const version = language === 'zh' ? '?v=fec586b5' : '';
+    const version = language === 'zh' ? '?v=0afcb0b6' : '';
     const entry = {};
     this.packs.set(language, entry);
     entry.ready = Promise.all([

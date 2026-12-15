@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs';
+import { CountVoice } from './count-voice.mjs?v=ended1';
 import { SwingCoach, referencePace } from './coach.mjs';
 import { PoseTracker, restoreLandmarks } from './tracking.mjs';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, cues, guidance } from './sound.mjs?v=fec586b5';
+import { TrainingAudio, cues, guidance } from './sound.mjs?v=ended1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -152,12 +152,19 @@ function showOutcome(session, result, sampleTime) {
   if (milestone) celebrate(session, milestone);
   if (result.pace && cueDue(session, result.pace, sampleTime)) {
     const [message] = guidance[result.pace];
-    session.pendingCue = { key: result.pace, until: sampleTime + 2200 };
+    // Keep the rep and its pace warning together. Start the cooldown only
+    // when the warning actually gets a playback slot.
+    countVoice.announce([String(count), result.pace], mode.value, 'count', () => {
+      session.spokenCue = { key: result.pace, at: session.sampleTime ?? sampleTime };
+    });
     session.feedback = { message, kind: 'cue', until: sampleTime + 2100 };
     phase(message, 'cue');
     return;
   }
-  if (session.pendingCue?.until >= sampleTime) return;
+  if (session.pendingCue?.until >= sampleTime) {
+    countVoice.announce([String(count)], mode.value);
+    return;
+  }
   const keys = [String(count)];
   if (count === activeGoal - 1) keys.push('final');
   else if (milestone === 'halfway') keys.push('halfway');
@@ -314,7 +321,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   byId('sourceIcon').removeAttribute('title');
   indicator(kind === 'error' ? 'error' : 'idle', kind === 'error' ? '需要重试' : '等待开启', kind === 'error' ? 'warn' : 'neutral');
   cadenceReading.hidden = true;
-  if (!keepVoice) {
+  if (!keepVoice && !(hadSession && kind === 'error')) {
     countVoice.clear();
     audio.cancelVoice();
   }
@@ -329,7 +336,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   facing.disabled = false;
   phase(message, kind);
   if (hadSession) showTraining('summary');
-  if (hadSession && kind === 'error') audio.announce(['retry'], mode.value, 'goal');
+  if (hadSession && kind === 'error') countVoice.announce(['retry'], mode.value, 'goal');
 }
 
 function keepRecordingSampled(session, inferenceMs) {

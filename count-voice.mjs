@@ -1,34 +1,37 @@
-// Keep one latest count so rapid reps never cut off a number or build a backlog.
+// Finish the active utterance and keep only the latest unspoken rep.
+// A goal owns the next slot, even while the pack is still decoding.
 export class CountVoice {
   constructor(audio) {
     this.audio = audio;
-    this.timer = null;
+    this.clear();
   }
 
-  announce(keys, language, kind = 'count') {
+  announce(keys, language, kind = 'count', onStart) {
     if (language === 'off' || this.pending?.kind === 'goal') return;
-    this.pending = { keys, language, kind };
-    if (this.timer === null) this.flush();
+    this.pending = { keys, language, kind, onStart };
+    this.flush();
   }
 
   flush() {
-    this.timer = null;
-    if (!this.pending) return;
-    const { context, voiceUntil } = this.audio;
-    if (context?.state === 'running' && voiceUntil > context.currentTime) {
-      // Give live form and framing cues a chance to speak between numbers.
-      const gap = this.pending.kind === 'goal' ? 25 : 105;
-      this.timer = setTimeout(() => this.flush(), (voiceUntil - context.currentTime) * 1000 + gap);
+    if (!this.pending || this.waiting) return;
+    const { keys, language, kind, onStart } = this.pending;
+    const pack = this.audio.packs.get(language);
+    const barrier = this.audio.finished || (!pack?.buffer && !pack?.failed && pack?.ready);
+    if (barrier) {
+      this.waiting = barrier;
+      barrier.then(() => {
+        if (this.waiting !== barrier) return;
+        this.waiting = null;
+        this.flush();
+      });
       return;
     }
-    const { keys, language, kind } = this.pending;
     this.pending = null;
-    this.audio.announce(keys, language, kind);
+    if (this.audio.announce(keys, language, kind)) onStart?.();
   }
 
   clear() {
-    clearTimeout(this.timer);
-    this.timer = null;
+    this.waiting = null;
     this.pending = null;
   }
 }

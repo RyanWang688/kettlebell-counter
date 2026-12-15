@@ -468,8 +468,10 @@ try {
       const { TrainingAudio } = await import('/sound.mjs');
       const audio = new TrainingAudio(() => {});
       await audio.unlock(language);
-      const voiced = ['51', '99', '101', '110', '160', '199', '250', '499', '500'].every((number) =>
-        audio.announce([number], language, 'goal'));
+      const voiced = ['51', '99', '101', '110', '160', '199', '250', '499', '500'].every((number) => {
+        audio.cancelVoice(); // Independent coverage probes, not a live session.
+        return audio.announce([number], language, 'goal');
+      });
       audio.cancelVoice();
       await audio.context.close();
       return voiced;
@@ -486,6 +488,22 @@ try {
     const counts = new CountVoice(audio);
     const events = window.coachEvents.clips;
     const first = events.length;
+    const timings = [];
+    const makeSource = audio.context.createBufferSource.bind(audio.context);
+    audio.context.createBufferSource = () => {
+      const source = makeSource();
+      const start = source.start.bind(source);
+      const stop = source.stop.bind(source);
+      const record = { stopped: false };
+      timings.push(record);
+      source.start = (at, offset, length) => {
+        record.expectedEnd = at + length;
+        start(at, offset, length);
+      };
+      source.stop = () => { record.stopped = true; stop(); };
+      source.addEventListener('ended', () => { record.end = audio.context.currentTime; });
+      return source;
+    };
     counts.announce(['101'], 'zh');
     const firstEnd = audio.voiceUntil;
     for (const count of ['102', '103', '104']) counts.announce([count], 'zh');
@@ -499,15 +517,20 @@ try {
     counts.announce(['105'], 'zh');
     counts.announce(['500', 'done'], 'zh', 'goal');
     await wait(() => events.length === first + 4);
+    await wait(() => timings.every(record => record.end !== undefined));
     counts.clear();
     audio.cancelVoice();
     await audio.context.close();
     return {
-      firstWasProtected, actual: events.slice(first),
+      timings, firstWasProtected, actual: events.slice(first),
       expected: [guide['101'][0], guide['104'][0], guide['500'][0], guide.done[0]]
     };
   });
   assert.equal(queued.firstWasProtected, true);
+  assert.equal(queued.timings.length, 4);
+  for (const clip of queued.timings) {
+    assert.ok(!clip.stopped && clip.end >= clip.expectedEnd - .02, 'each speech source ends naturally');
+  }
   assert.deepEqual(queued.actual, queued.expected);
   console.log('PASS: rapid three-digit counts finish intact, coalesce and announce completion');
 

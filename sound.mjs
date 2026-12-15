@@ -168,9 +168,16 @@ export class TrainingAudio {
     }
   }
 
+  finishVoice() {
+    this.finished = null;
+    this.resolveFinished?.();
+    this.resolveFinished = null;
+  }
+
   cancelVoice() {
     for (const source of this.playing) source.stop();
     this.playing.clear();
+    this.finishVoice();
     this.voiceUntil = 0;
     this.voiceKind = null;
     if (this.context) {
@@ -181,7 +188,8 @@ export class TrainingAudio {
   }
 
   preview(language) {
-    if (language !== 'zh') return this.announce(['ready'], language, 'goal');
+    if (this.voiceKind === 'preview') this.cancelVoice();
+    if (language !== 'zh') return this.announce(['ready'], language, 'preview');
     // The reviewed pauses are already in the audio between 8 and 13.
     const pack = this.packs.get('zh');
     const first = pack?.index?.['8'];
@@ -194,8 +202,7 @@ export class TrainingAudio {
     const context = this.context;
     if (!context || context.state !== 'running' || language === 'off') return false;
     const now = context.currentTime;
-    const busy = this.voiceUntil > now;
-    if (busy && kind !== 'goal' && (kind === 'cue' || this.voiceKind === 'cue')) return false;
+    if (this.finished || (kind === 'cue' && this.voiceUntil > now)) return false;
 
     const clips = keys.flatMap((key) => {
       const words = numberClips(key, language);
@@ -206,7 +213,6 @@ export class TrainingAudio {
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
       if (language !== 'beep' && kind === 'cue') return false;
-      this.cancelVoice();
       const goal = keys.includes('done');
       this.tone(goal ? 523 : 740, goal ? 659 : 740, now, .13, .24, context.destination);
       if (goal) this.tone(880, 880, now + .15, .21, .22, context.destination);
@@ -218,16 +224,20 @@ export class TrainingAudio {
 
   playClips(clips, kind) {
     const context = this.context;
-    if (context?.state !== 'running') return false;
-    this.cancelVoice();
+    if (context?.state !== 'running' || this.finished) return false;
+    // Only explicit user cancellation may stop a scheduled source. Wait for
+    // every ended event, including queued coaching phrases and English parts.
+    this.finished = new Promise(resolve => { this.resolveFinished = resolve; });
     const now = context.currentTime;
-    let time = now + .02;
+    let time = Math.max(now + .02, this.voiceUntil || 0);
     for (const { buffer, timing: [offset, duration], gap } of clips) {
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
       this.playing.add(source);
-      source.onended = () => this.playing.delete(source);
+      source.onended = () => {
+        if (this.playing.delete(source) && !this.playing.size) this.finishVoice();
+      };
       source.start(time, offset, duration);
       time += duration + gap;
     }

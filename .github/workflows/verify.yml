@@ -34,7 +34,7 @@ jobs:
           cp audio/{zh,en}.{json,mp3} dist/audio/
       - name: Assemble public site
         run: |
-          cp index.html app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js quest.html quest.css quest.mjs quest-motion.mjs dist/
+          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs tracking.mjs vision.mjs pose-worker.js quest.html quest.css quest.mjs quest-motion.mjs dist/
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm

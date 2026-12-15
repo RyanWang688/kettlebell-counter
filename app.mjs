@@ -95,6 +95,7 @@ function renderCount() {
 function syncMusic() {
   sessionMusic.setAttribute('aria-pressed', String(music.checked));
   volume.disabled = !music.checked;
+  fillRange(volume);
   audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
 }
 
@@ -134,6 +135,10 @@ function showOutcome(session, result, sampleTime) {
   }
   renderCount();
   const count = result.count;
+  if (session.lastRepTime != null) {
+    const gap = sampleTime - session.lastRepTime;
+    if (gap > 0 && gap < 4000) session.intervals.push(gap);
+  }
   session.lastRepTime = sampleTime;
   if (result.spm) {
     cadenceReading.hidden = false;
@@ -270,7 +275,7 @@ function drawPose(pose) {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (!pose) return;
   const { points } = pose;
-  ctx.strokeStyle = pose.sideways ? '#ffd8c5' : '#f9c986';
+  ctx.strokeStyle = pose.sideways ? '#c5fa46' : '#ffbc76';
   ctx.fillStyle = ctx.strokeStyle;
   ctx.lineWidth = Math.max(2, canvas.height / 220);
   ctx.lineCap = 'round';
@@ -294,7 +299,9 @@ function showTraining(view) {
   setup.hidden = true;
   training.hidden = false;
   training.dataset.workoutView = view;
+  training.scrollTop = 0;
   const finished = view === 'summary';
+  byId('review').hidden = !finished;
   byId('summaryActions').hidden = !finished;
   byId('stop').hidden = finished;
   (finished ? byId('back') : byId('stop')).focus({ preventScroll: true });
@@ -306,6 +313,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   const hadSession = Boolean(current);
   if (current) {
     const session = current;
+    finishSet(session,kind);
     current = null;
     clearInterval(session.watchdog);
     if (session.frame !== undefined) {
@@ -368,6 +376,7 @@ function getEngine(options) {
 async function start(file) {
   if (!target.reportValidity()) return;
   stop('正在准备画面…');
+  byId('timer').textContent = '00:00';
   activeGoal = Number(target.value);
   coach.count = 0;
   renderCount();
@@ -376,7 +385,7 @@ async function start(file) {
   goalStage.disabled = true;
   facing.disabled = true;
   const directCamera = !file && mobileCamera;
-  const session = { tracker: new PoseTracker(), videoCallback: !directCamera && typeof video.requestVideoFrameCallback === 'function' };
+  const session = { intervals: [], tracker: new PoseTracker(), videoCallback: !directCamera && typeof video.requestVideoFrameCallback === 'function' };
   current = session;
   byId('stop').disabled = false;
   byId('camera').disabled = true;
@@ -437,6 +446,9 @@ async function start(file) {
     session.lastResult = performance.now();
     session.lastCallback = session.lastResult;
     session.startedAt = session.lastResult;
+    session.clock = setInterval(() => {
+      if (current === session) byId('timer').textContent = clockText(secondsFor(session));
+    }, 500);
     session.watchdog = setInterval(() => {
       if (current !== session) return;
       const now = performance.now();
@@ -586,6 +598,8 @@ byId('reset').onclick = () => {
     current.pendingCue = null;
     current.celebrated?.clear();
     current.steadyRun = 0;
+    current.intervals = [];
+    current.lastRepTime = null;
     current.spokenCue = null;
   }
   clearTimeout(celebrationTimer);
@@ -593,7 +607,10 @@ byId('reset').onclick = () => {
   renderCount();
   countVoice.clear();
   audio.cancelVoice();
-  if (!current) phase('已归零。');
+  if (!current) {
+    phase('已归零。');
+    displayResult({count:0,target:activeGoal,seconds:0},'');
+  }
 };
 for (const button of presets) {
   button.onclick = () => {
@@ -603,9 +620,11 @@ for (const button of presets) {
 }
 target.oninput = () => {
   for (const button of presets) button.setAttribute('aria-pressed', String(button.dataset.goal === target.value));
-  if (!target.validity.valid) return;
+  if (!target.validity.valid) { target.setAttribute('aria-invalid','true'); return; }
+  target.removeAttribute('aria-invalid');
   activeGoal = target.valueAsNumber;
   targetRange.value = target.value;
+  fillRange(targetRange);
   coach.count = 0;
   renderCount();
 };
@@ -671,3 +690,117 @@ sessionMusic.onclick = () => {
 syncMusic();
 volume.oninput = syncMusic;
 window.addEventListener('pagehide', () => stop('已停止。'));
+
+function fillRange(input) {
+  const pct = (input.valueAsNumber - Number(input.min)) / (Number(input.max)-Number(input.min));
+  input.style.setProperty('--fill', (100*pct)+'%');
+}
+fillRange(targetRange);
+
+const historyKey = 'swing-sessions-v1';
+const historyDialog = byId('log');
+let previousFile = false;
+let sessions = [];
+let stored = true;
+try {
+  const saved = JSON.parse(localStorage.getItem(historyKey) || '[]');
+  if (Array.isArray(saved)) sessions = saved.filter(item =>
+    item && Number.isInteger(item.count) && item.count > 0 && Number.isFinite(item.seconds) &&
+    Number.isInteger(item.target) && Number.isFinite(item.at)).slice(0,30);
+} catch { stored = false; }
+
+function secondsFor(session) {
+  if (!session.running) return 0;
+  const value = session.url ? video.currentTime : (performance.now()-session.startedAt)/1000;
+  return Number.isFinite(value) ? Math.max(0,value) : 0;
+}
+
+function clockText(seconds) {
+  const s = Math.floor(seconds);
+  return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
+}
+
+function saveSessions() {
+  try {
+    if (sessions.length) localStorage.setItem(historyKey,JSON.stringify(sessions));
+    else localStorage.removeItem(historyKey);
+    stored = true;
+  } catch { stored = false; }
+}
+
+function displayResult(item,kind) {
+  const {count, target:goal, seconds} = item;
+  const percent = Math.min(100,Math.floor(count*100/goal));
+  byId('resultTitle').textContent = kind==='error' ? '训练中断' : kind==='goal' ? '目标达成' : '本组小结';
+  byId('totalReps').textContent = count;
+  byId('resultGoal').textContent = '目标 '+goal+' 次';
+  byId('arc').style.strokeDasharray = percent+' 100';
+  byId('arc').style.strokeLinecap = percent ? 'round' : 'butt';
+  byId('percent').textContent = percent+'%';
+  byId('elapsed').textContent = clockText(seconds);
+  byId('average').textContent = item.average || '—';
+  byId('average').setAttribute('aria-label',item.average ? item.average+' 次/分钟' : '暂无节奏数据');
+  const values = item.paces || [];
+  byId('trend').hidden = values.length < 3;
+  if (values.length >= 3) {
+    const low = Math.min(...values), high = Math.max(...values);
+    const range = Math.max(12,high-low);
+    byId('extent').textContent = (low === high ? low : low+'–'+high) + ' 次/分钟';
+    byId('trace').setAttribute('points', values.map((pace,i) => {
+      const y = 26 - 44 * (pace-(low+high)/2) / range;
+      return (2 + i*316/(values.length-1))+','+y;
+    }).join(' '));
+  }
+  byId('again').textContent = previousFile ? '选择下一段录像' : kind==='error' ? '重新尝试' : '再练一组';
+}
+
+function finishSet(session,kind) {
+  clearInterval(session.clock);
+  previousFile = Boolean(session.url);
+  const item = {at:Date.now(),count:coach.count,target:activeGoal,seconds:secondsFor(session),file:previousFile};
+  // Use time between valid reps. Exclude setup time and breaks of four seconds or more.
+  const times = session.intervals;
+  if (times.length) {
+    const meanPace = gaps => Math.round(60000*gaps.length / gaps.reduce((sum,gap)=>sum+gap,0));
+    item.average = meanPace(times);
+    const stride = Math.ceil(times.length/40);
+    item.paces = [];
+    for(let i=0;i<times.length;i+=stride) item.paces.push(meanPace(times.slice(i,i+stride)));
+  }
+  displayResult(item,kind);
+  if (session.running && item.count > 0) {
+    sessions = [item,...sessions].slice(0,30);
+    saveSessions();
+  }
+}
+
+byId('again').onclick = () => byId(previousFile ? 'file' : 'camera').click();
+function listSessions() {
+  const list = byId('sessions');
+  list.replaceChildren();
+  byId('storageHint').textContent = stored ? '仅在本机保留最近 30 组，不保存视频。' : '浏览器存储不可用，记录可能无法保存。';
+  byId('clearLog').hidden = !sessions.length;
+  byId('clearConfirm').hidden = true;
+  if (!sessions.length) list.textContent = '暂时没有记录。完成第一组后，在这里查看成绩。';
+  for (const item of sessions) {
+    const row = document.createElement('article');
+    const when = document.createElement('div');
+    const info = document.createElement('small');
+    const score = document.createElement('strong');
+    when.textContent = new Date(item.at).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    info.textContent = [item.file?'录像':'实时',clockText(item.seconds),item.average?item.average+' 次/分钟':'—'].join(' · ');
+    score.textContent = item.count+' / '+item.target;
+    when.append(info);
+    row.append(when,score);
+    list.append(row);
+  }
+}
+byId('history').onclick = () => { listSessions(); historyDialog.showModal(); };
+byId('closeLog').onclick = () => historyDialog.close();
+byId('clearLog').onclick = () => {
+  byId('clearLog').hidden = true;
+  byId('clearConfirm').hidden = false;
+  byId('cancelClear').focus();
+};
+byId('cancelClear').onclick = () => { listSessions(); byId('clearLog').focus(); };
+byId('confirmClear').onclick = () => { sessions=[]; saveSessions(); listSessions(); byId('closeLog').focus(); };

@@ -3,38 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f5f1eb">
+<meta name="theme-color" content="#0b0d0e">
 <title>壶铃摆动计数器</title>
-<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./app.css?v=fit1">
 </head>
 <body>
 <main id="setup" class="setup" aria-labelledby="setupTitle">
   <header class="mast">
-    <div class="wordmark"><span class="mark" aria-hidden="true"></span>壶铃训练教练</div>
-    <a href="./quest.html" class="quest-link">闯关试玩 ↗</a>
-    <ol class="steps" aria-label="训练流程">
-      <li aria-current="step">设置</li><li>训练</li>
-    </ol>
+    <div class="wordmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M10 17C6 6 13 4 18 4s12 2 8 13" stroke="currentColor" stroke-width="4" fill="none"/><path d="M4 24C4 8 32 8 32 24q0 5-5 8H9q-5-3-5-8" fill="currentColor"/><path d="m20 14-9 10h6l-1 6 9-10h-6z" fill="#0b0d0e"/></svg>壶铃训练</div>
+    <nav><button id="history" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"/></svg>训练记录</button><a href="./quest.html" class="quest-link">闯关试玩 <span aria-hidden="true">↗</span></a></nav>
   </header>
   <div class="setup-grid">
     <section class="intro">
-      <h1 id="setupTitle">双手壶铃摆动</h1>
-      <p class="intro-copy">参考节奏 <strong><span id="referencePace">40</span> 次/分钟</strong> <a href="https://doi.org/10.1186/s13102-019-0130-z" target="_blank" rel="noopener">研究依据</a></p>
-      <div class="framing">
-        <div class="framing-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><span></span></div>
-        <div><h2>侧身站位</h2><p>让肩、髋和至少一只手腕的前后摆动入镜。膝盖和脚可以出画。</p></div>
+      <div class="cover">
+        <img src="./swing.png" alt="" fetchpriority="high">
+        <div class="cover-text"><div class="eyebrow" lang="en">KETTLEBELL SWING</div>
+        <h1 id="setupTitle">双手壶铃摆动</h1>
+        <a class="intro-copy" href="https://doi.org/10.1186/s13102-019-0130-z" target="_blank" rel="noopener" aria-label="参考节奏及研究依据">参考节奏 <strong><span id="referencePace">40</span> 次/分钟</strong> ↗</a></div>
       </div>
+      <div class="framing"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H4v5m12-5h4v5M4 16v5h4m12-5v5h-4M2 12h20"/><circle cx="12" cy="7.5" r="1.6"/><path d="M9 18v-3h6v3"/></svg><div><h2>侧身面对镜头</h2><p>让肩、髋和手腕的摆动全程入镜，膝盖和脚可出画。</p></div></div>
     </section>
     <section class="settings" aria-label="训练设置">
       <div class="goal-setting">
-        <fieldset class="stage-setting" id="goalStage">
+        <div class="goal-head"><label for="target">目标次数</label><fieldset class="stage-setting" id="goalStage">
           <legend>训练阶段</legend>
           <div class="segmented">
             <label><input type="radio" name="goalStage" value="beginner" checked><span>新手</span></label>
             <label><input type="radio" name="goalStage" value="advanced"><span>进阶</span></label>
           </div>
         </fieldset>
-        <label for="target">目标次数</label>
+        </div>
         <div class="stepper">
           <button id="decrease" type="button" aria-label="减少目标次数">−</button>
           <div class="stepper-value"><input id="target" type="number" min="50" max="200" step="1" value="50" inputmode="numeric" required><span aria-hidden="true">次</span></div>
@@ -58,25 +56,25 @@
           <button type="button" data-goal="500" aria-pressed="false">500 次</button>
         </div>
       </div>
-      <fieldset class="camera-setting" id="facing">
+      <div class="device-row"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6.5" width="20" height="14" rx="3"/><path d="M8 6.5l1.5-3h5l1.5 3"/><circle cx="12" cy="13" r="3.6"/></svg>摄像头</span><fieldset class="camera-setting" id="facing">
         <legend>摄像头</legend>
         <div class="segmented">
           <label><input type="radio" name="cameraFacing" value="user" checked><span>前置</span></label>
           <label><input type="radio" name="cameraFacing" value="environment"><span>后置</span></label>
         </div>
       </fieldset>
-      <div class="settings-list" role="group" aria-labelledby="audioHeading">
+      </div><div class="settings-list" role="group" aria-labelledby="audioHeading">
         <h2 id="audioHeading">声音</h2>
-        <div class="setting"><label for="sound">教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound" type="button">试听</button></div></div>
-        <div class="setting music-setting"><label for="music">训练音乐</label><input id="musicVolume" type="range" min="0" max="100" value="35" aria-label="音乐音量"><input id="music" type="checkbox" role="switch" checked></div>
+        <div class="setting"><label for="sound"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound" type="button">试听</button></div></div>
+        <div class="setting music-setting"><label for="music"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/></svg>训练音乐</label><input id="musicVolume" type="range" min="0" max="100" value="35" aria-label="音乐音量"><input id="music" type="checkbox" role="switch" checked></div>
         <p class="sound-status" id="soundStatus" role="status"></p>
       </div>
       <div class="launch">
-        <button id="camera" type="button" class="primary" aria-label="打开摄像头，开始训练">开始训练<span aria-hidden="true">→</span></button>
-        <button id="file" type="button" class="ghost">选择录像</button>
+        <button id="camera" type="button" class="primary" aria-label="打开摄像头，开始训练"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-2 2-1l13 8q2 1 0 2L8 21q-2 1-2-1z"/></svg>开始训练</button>
+        <button id="file" type="button" class="ghost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>选择录像</button>
         <input id="videoFile" type="file" accept="video/*,.mov,.mp4,.webm" hidden>
       </div>
-      <p class="privacy">摄像头和录像画面仅在此浏览器处理。</p>
+      <p class="privacy"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>画面仅在本机处理，不上传</p>
     </section>
   </div>
 </main>
@@ -102,7 +100,7 @@
       <progress id="progress" aria-label="目标进度" max="50" value="0"></progress>
       <output id="cadenceReading" class="cadence-reading" aria-label="当前摆动节奏" aria-live="off" hidden></output>
     </div>
-    <div class="session-actions">
+    <div class="session-actions"><time id="timer" aria-label="本组用时">00:00</time>
       <button id="sessionMusic" class="session-control workout-icon" type="button" aria-label="训练音乐" title="训练音乐" aria-pressed="true">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17V6l11-2v11M9 17a2.5 2 0 1 1-2.5-2c1.4 0 2.5.9 2.5 2Zm11-2a2.5 2 0 1 1-2.5-2c1.4 0 2.5.9 2.5 2Z"/><path class="music-slash" d="m3 3 18 18"/></svg>
       </button>
@@ -119,6 +117,16 @@
     <span id="celebrationText"></span>
   </div>
   <div class="coach-strip">
+    <div id="review" hidden>
+      <h2 id="resultTitle">本组训练</h2>
+      <div class="result-dial"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle id="arc" cx="60" cy="60" r="54" pathLength="100"/></svg>
+        <div><strong id="totalReps">0</strong><span id="resultGoal"></span></div></div>
+      <div class="metrics"><div>完成率<strong id="percent"></strong></div><div>本组用时<strong id="elapsed"></strong></div><div>平均节奏<strong id="average"></strong></div></div>
+      <div id="trend" hidden><div>节奏变化 <span id="extent"></span></div>
+        <svg viewBox="0 0 320 52" preserveAspectRatio="none" role="img" aria-label="从第一段到最后一段的摆动节奏"><polyline id="trace"/></svg>
+        <div><small>开始</small><small>结束</small></div>
+      </div>
+    </div>
     <div id="trackingBadge" class="tracking workout-icon" data-tone="neutral">
       <svg class="icon-scan" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 4H6a2 2 0 0 0-2 2v3m11-5h3a2 2 0 0 1 2 2v3M4 15v3a2 2 0 0 0 2 2h3m11-5v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="2"/></svg>
       <svg class="icon-ready" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.4 2.5 4.6-5"/></svg>
@@ -127,11 +135,16 @@
     </div>
     <p id="status" role="status">设定目标后，打开摄像头或选择录像。</p>
     <div class="summary-actions" id="summaryActions" hidden>
-      <button id="back" type="button" class="primary">返回设置</button>
+      <button id="again" type="button" class="primary">再练一组</button><button id="back" type="button" class="ghost">返回设置</button>
       <button id="reset" type="button" class="ghost">归零</button>
     </div>
   </div>
 </section>
-<script type="module" src="./app.mjs?v=swing2"></script>
+<dialog id="log" aria-labelledby="logTitle"><header><h2 id="logTitle">训练记录</h2><button id="closeLog" aria-label="关闭记录">×</button></header>
+<p id="storageHint">仅在本机保留最近 30 组，不保存视频。</p><div id="sessions"></div>
+<button id="clearLog" class="ghost">清空记录</button>
+<div id="clearConfirm" hidden><p>清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
+</dialog>
+<script type="module" src="./app.mjs?v=fit1"></script>
 </body>
 </html>

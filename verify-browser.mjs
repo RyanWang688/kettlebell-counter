@@ -276,6 +276,11 @@ try {
   await page.locator('#music').uncheck();
   const standard = await playback('side', 50);
   assert.equal(standard.count, 5);
+  assert.equal(await page.locator('#totalReps').textContent(), '5');
+  assert.equal(await page.locator('#percent').textContent(), '10%');
+  assert.equal(await page.locator('#trend').isVisible(), true);
+  assert.ok(Number(await page.locator('#average').textContent()) > 0);
+  assert.equal(await page.locator('#again').textContent(), '选择下一段录像');
   const observedReps = standard.events.feedback.filter(([, label]) => label === '已计数。').map(([time]) => time);
   assert.equal(observedReps.length, 5);
   for (const [i, time] of observedReps.entries()) {

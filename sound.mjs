@@ -45,6 +45,11 @@ export const numberParts = {
   '500': ['五百', 'five hundred']
 };
 
+// Keep the visual milestone when speaking would crowd out nearby rewards.
+export function allowHalfway(goal, count) {
+  return goal >= 15 && Math.abs(count - 50) > 2 && Math.abs(count - 100) > 2;
+}
+
 function numberClips(key, language) {
   if (language === 'zh') return [key];
   if (!/^\d+$/.test(key) || Number(key) <= 50 || Object.hasOwn(numberParts, key)) return [key];
@@ -75,40 +80,43 @@ export class TrainingAudio {
 
   unlock(language) {
     const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) return;
+    if (!Audio) { this.report('当前浏览器不支持音频。', language); return; }
     if (!this.context) {
-      this.context = new Audio();
+      try { this.context = new Audio(); }
+      catch { this.report('音频启动失败，请检查浏览器设置。', language); return; }
       this.music = this.context.createGain();
       this.music.gain.value = 0;
       this.music.connect(this.context.destination);
     }
-    void this.context.resume().catch(() => {});
-    if (language === 'zh') return this.loadPack('zh');
-    if (language === 'en') return this.loadPack('en');
+    const resumed = this.context.resume().catch(() => this.report('声音暂停，请点按重试。', language));
+    const pack = ['zh', 'en'].includes(language) ? this.loadPack(language) : null;
+    return Promise.all([resumed, pack]);
   }
 
   loadPack(language) {
-    if (this.packs.has(language)) return this.packs.get(language).ready;
-    const version = language === 'zh' ? '?v=0afcb0b6' : '';
+    if (this.packs.has(language) && !this.packs.get(language).failed) return this.packs.get(language).ready;
+    const version = language === 'zh' ? '?v=9b697317' : '?v=94523228';
     const entry = {};
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
     this.packs.set(language, entry);
     entry.ready = Promise.all([
-      fetch(`./audio/${language}.json${version}`).then((response) => {
+      fetch(`./audio/${language}.json${version}`, { signal: controller.signal }).then((response) => {
         if (!response.ok) throw new Error('Missing voice index');
         return response.json();
       }),
-      fetch(`./audio/${language}.mp3${version}`).then((response) => {
+      fetch(`./audio/${language}.mp3${version}`, { signal: controller.signal }).then((response) => {
         if (!response.ok) throw new Error('Missing voice audio');
         return response.arrayBuffer();
       }).then((buffer) => this.context.decodeAudioData(buffer))
     ]).then(([index, buffer]) => {
       entry.index = index;
       entry.buffer = buffer;
-      this.report('');
+      this.report('', language);
     }).catch(() => {
       entry.failed = true;
-      this.report('教练语音暂不可用，已启用提示音。');
-    });
+      this.report('语音未加载，暂用提示音。', language);
+    }).finally(() => clearTimeout(timeout));
     return entry.ready;
   }
 
@@ -217,11 +225,22 @@ export class TrainingAudio {
       });
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
-      if (language !== 'beep' && kind === 'cue') return false;
-      const goal = keys.includes('done');
-      this.tone(goal ? 523 : 740, goal ? 659 : 740, now, .13, .24, context.destination);
-      if (goal) this.tone(880, 880, now + .15, .21, .22, context.destination);
-      return language === 'beep';
+      if (language !== 'beep' && !this.packs.get(language)?.failed && kind === 'cue') return false;
+      const ping = (hz, delay = 0, duration = .13) =>
+        this.tone(hz, hz, now + delay, duration, .24, context.destination);
+      // Reserve the single high tick exclusively for a counted rep.
+      if (keys.includes('done') || (kind === 'goal' && /^\d+$/.test(keys[0]))) {
+        ping(523); ping(659, .15); ping(880, .30, .21);
+      } else if (keys.includes('retry') || keys.includes('signal')) {
+        ping(330); ping(262, .19); ping(196, .38, .24);
+      } else if (kind === 'preview' || keys.includes('ready')) {
+        ping(440); ping(660, .16);
+      } else if (/^\d+$/.test(keys[0])) {
+        ping(740);
+      } else {
+        ping(392); ping(294, .16);
+      }
+      return true;
     }
 
     return this.playClips(clips, kind);

@@ -71,7 +71,9 @@ export class SwingCoach {
 
     const swing = this.attempt;
     swing.partial ||= Boolean(pose.partial);
-    if (swing.peak === Infinity && pose.setup) {
+    // Standing at rest with the wrist down is also a setup. Only a real
+    // backswing may extend the lifetime of an already observed hinge.
+    if (swing.peak === Infinity && pose.setup && (pose.bottom || !swing.hinge)) {
       swing.bottomAt = now;
       swing.hinge ||= pose.bottom;
       return null;
@@ -81,6 +83,7 @@ export class SwingCoach {
       this.setupSince = null;
       return null;
     }
+    if (swing.peak === Infinity && pose.setup) return null;
     if (pose.reach >= .45 && pose.height < .98 && pose.height < swing.peak - .025) {
       swing.peak = pose.height;
       swing.peakAt = now;

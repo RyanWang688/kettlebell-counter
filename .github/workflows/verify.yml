@@ -67,6 +67,7 @@ jobs:
           ffmpeg -y -v error -i /tmp/swing-portrait.mp4 -vf 'scale=448:630,fps=24' -an -c:v libvpx -deadline realtime /tmp/swing-portrait.webm
       - name: Verify the release build with real pose inference, video, and audio
         run: |
+          node quest.browser.mjs
           node verify-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

@@ -19,6 +19,23 @@ test('counts one completed standard cycle and never counts a held peak twice', (
   assert.deepEqual(swing(coach, 1250), [{ type: 'rep', count: 2 }]);
 });
 
+test('resting with the arms down expires a previous hinge while preserving the next swing', () => {
+  const coach = new SwingCoach();
+  const idle = { ...backswing, bottom: false, upright: true, height: 1.2, reach: .05 };
+  for (let t = 0; t < 250; t += 50) coach.update(backswing, t);
+  for (let t = 250; t < 30250; t += 50) coach.update(idle, t);
+  assert.deepEqual(swing(coach, 30250, idle), [{type: 'cue', cue: 'hinge'}]);
+  assert.equal(coach.count, 0);
+  assert.deepEqual(swing(coach, 30750), [{type:'rep', count:1}]);
+});
+
+test('a short upright transition between a real hinge and a rise remains countable', () => {
+  const coach = new SwingCoach();
+  coach.update(backswing, 0);
+  coach.update(backswing, 40);
+  assert.deepEqual(swing(coach, 90, {...backswing, bottom: false}), [{type:'rep', count:1}]);
+});
+
 for (const [cue, bottom, top, down] of [
   ['hinge', { ...backswing, bottom: false }, peak, falling],
   ['low', backswing, { ...peak, height: .58 }, { ...falling, height: .85 }],

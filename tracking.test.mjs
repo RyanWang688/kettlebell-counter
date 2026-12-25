@@ -1,9 +1,44 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SwingCoach } from './coach.mjs';
-import { PoseTracker, restoreLandmarks } from './tracking.mjs';
+import { PoseTracker, RecordingSampler, restoreLandmarks } from './tracking.mjs';
 
 const visibility = (x, y, confidence = .93) => ({ x, y, visibility: confidence });
+
+test('slow playback reacts to sustained inference cost and recovers after stable samples', () => {
+  const sampler = new RecordingSampler();
+  let rate = sampler.observe(0, 'ready', 300, 1);
+  assert.equal(rate, 1);
+  rate = sampler.observe(300, 'ready', 25, rate);
+  assert.equal(rate, 1);
+  rate = sampler.observe(350, 'ready', 185, rate);
+  rate = sampler.observe(550, 'ready', 185, rate);
+  assert.equal(rate, .5);
+  for (let t = 600; t <= 3000; t += 50) rate = sampler.observe(t, 'partial', 20, rate);
+  assert.equal(rate, 1);
+  assert.equal(sampler.incomplete(3050), false);
+});
+
+test('recording coverage rejects empty, off-angle, severely undersampled and truncated footage', () => {
+  const sampler = new RecordingSampler();
+  assert.equal(sampler.incomplete(1000), true);
+  for (let t = 0; t < 1000; t += 50) sampler.observe(t, 'angle', 10, 1);
+  assert.equal(sampler.incomplete(1000), true);
+  for (let t = 1000; t < 2000; t += 50) sampler.observe(t, 'ready', 10, 1);
+  assert.equal(sampler.incomplete(2000), false);
+  assert.equal(sampler.incomplete(3000), true);
+  sampler.observe(3000, 'ready', 10, 1);
+  assert.equal(sampler.incomplete(3050), true);
+});
+
+test('one dropped section of 300 ms does not invalidate a normal recording', () => {
+  const sampler = new RecordingSampler();
+  for (let t = 0; t <= 9600; t += 50) {
+    if (t > 4800 && t < 5100) continue;
+    sampler.observe(t, 'partial', 25, 1);
+  }
+  assert.equal(sampler.incomplete(9600), false);
+});
 
 function sideView() {
   const points = Array.from({ length: 33 }, () => visibility(.5, .5, 0));

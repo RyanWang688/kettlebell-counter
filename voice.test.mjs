@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {TrainingAudio,cues,guidance,rewards} from './sound.mjs';
+import {TrainingAudio,allowHalfway,cues,guidance,rewards} from './sound.mjs';
 
 import { CountVoice } from './count-voice.mjs';
 
@@ -49,8 +49,8 @@ test('continuous preview starts on a regular beat and leaves space for every rel
 });
 
 
-function createVoiceHarness() {
-  const index = JSON.parse(readFileSync(new URL('./audio/zh.json', import.meta.url)));
+function createVoiceHarness(language = 'zh') {
+  const index = JSON.parse(readFileSync(new URL(`./audio/${language}.json`, import.meta.url)));
   const sources = [];
   const audio = new TrainingAudio(() => {});
   audio.context = {
@@ -69,7 +69,7 @@ function createVoiceHarness() {
     }
   };
   audio.music = {gain: {cancelScheduledValues() {}, setTargetAtTime() {}}};
-  audio.packs.set('zh', {index, buffer: {}});
+  audio.packs.set(language, {index, buffer: {}});
   const counts = new CountVoice(audio);
   async function finish(i) {
     audio.context.currentTime = Math.max(audio.context.currentTime, sources[i].end);
@@ -154,4 +154,103 @@ test('50 and 100 survive fast reps and still coalesce stale numbers', async () =
     assert.equal(keys().at(-1),String(count+2));
     assert.ok(sources.every(s=>!s.stopped));
   }
+});
+
+test('both languages deliver 1–500 without dropping reps at 35, 40 and 45 spm', async () => {
+  for (const language of ['zh', 'en']) {
+    for (const spm of [35, 40, 45]) {
+      const {audio, counts, sources, finish} = createVoiceHarness(language);
+      const spoken = [];
+      let finished = 0;
+      for (let n = 1; n <= 500; n++) {
+        const time = (n - 1) * 60 / spm;
+        while (finished < sources.length && sources[finished].end <= time) {
+          await finish(finished++);
+        }
+        audio.context.currentTime = time;
+        const first = sources.length;
+        const id = language + '/' + spm + '/' + n;
+        counts.announce([String(n)], language, n === 500 ? 'goal' : 'count',
+          () => spoken.push(n));
+        assert.equal(spoken.length, n, id);
+        // The full number, including English joins and the release gap,
+        // leaves at least 50 ms at the fastest supported pace.
+        assert.ok(audio.voiceUntil - time < 60 / 45 - .05, id);
+        const parts = sources.slice(first).map(source => Number(source.key));
+        assert.ok(parts.length > 0 && parts.every(Number.isFinite), id);
+        assert.equal(parts.reduce((sum, part) => sum + part, 0), n, id);
+        assert.deepEqual(parts, [...parts].sort((a, b) => b - a), id);
+      }
+      while (finished < sources.length) await finish(finished++);
+      assert.equal(audio.finished, null);
+    }
+  }
+});
+
+// Ideal uninterrupted sets. The first cadence sample is on rep 4, making
+// the third consecutive steady sample rep 6. No tracking or form warnings.
+test('encouragement, rewards and target completion leave every number audible', async () => {
+  const goals = [5, 10, 13, 14, 15, 50, 51, 52, 98, 100, 101, 102, 103, 104,
+                 198, 200, 201, 202, 203, 204, 300, 400, 500];
+  for (const language of ['zh', 'en']) {
+    for (const spm of [35, 40, 45]) {
+      for (const goal of goals) {
+        const {audio, counts, sources, finish} = createVoiceHarness(language);
+        let finished = 0;
+        const spoken = [];
+        for (let n = 1; n <= goal; n++) {
+          const time = (n - 1) * 60 / spm;
+          while (finished < sources.length && sources[finished].end <= time) {
+            await finish(finished++);
+          }
+          audio.context.currentTime = time;
+          const reward = n === 50 ? 'fifty' : n === 100 ? 'hundred' : null;
+          const keys = [String(n)];
+          if (reward && language === 'zh') keys.push(reward);
+          else if (n === goal) keys.push('done');
+          else if (reward) keys.push('eggSteady');
+          else if (n === goal - 1) keys.push('final');
+          else if (n === 1) keys.push('eggFirst');
+          else if (n === Math.ceil(goal / 2)) {
+            if (allowHalfway(goal, n)) keys.push('halfway');
+          } else if (n === 6) keys.push('eggSteady');
+          counts.announce(keys, language, n === goal ? 'goal' : reward ? 'milestone' : 'count',
+            () => spoken.push(n));
+        }
+        while (finished < sources.length) await finish(finished++);
+        const id = language + '/' + spm + '/' + goal;
+        assert.deepEqual(spoken, Array.from({length: goal}, (_, i) => i + 1), id);
+        const end = language === 'zh' && goal === 50 ? 'fifty'
+          : language === 'zh' && goal === 100 ? 'hundred' : 'done';
+        assert.equal(sources.at(-1).key, end, id);
+        assert.equal(audio.finished, null, id);
+      }
+    }
+  }
+});
+
+test('success, ready, correction, interruption and completion have distinct earcons', () => {
+  const audio = new TrainingAudio(() => {});
+  audio.context = { currentTime: 0, state: 'running' };
+  function pattern(key, kind) {
+    const notes = [];
+    audio.tone = (hz, end, at, duration) => notes.push([hz, end, at, duration]);
+    assert.equal(audio.announce([key], 'beep', kind), true);
+    return JSON.stringify(notes);
+  }
+  const tick = pattern('1','count');
+  assert.equal(new Set([tick, pattern('ready'), pattern('low'), pattern('retry','goal'),
+    pattern('done','goal')]).size, 5);
+  for (const key of ['angle','body','signal','wrist']) assert.notEqual(pattern(key), tick);
+});
+
+test('when a reward runs late, drop the extra reminder instead of delaying completion', async () => {
+  const {audio, counts, sources, keys, finish} = createVoiceHarness('en');
+  counts.announce(['100','eggSteady'], 'en', 'milestone');
+  audio.context.currentTime = 60 / 45;
+  counts.announce(['101','final'], 'en');
+  await finish(0);
+  await finish(1);
+  assert.deepEqual(keys(), ['100','eggSteady','100','1']);
+  assert.ok(sources.every(source => !source.stopped));
 });

@@ -172,6 +172,7 @@ progress::-moz-progress-bar{background:var(--accent)}
 .training[data-workout-view=summary]{overflow:auto;display:grid;justify-items:center;align-items:safe center;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom));background:var(--bg)}
 .training[data-workout-view=summary] :is(.stage,.session-top,.tracking,.celebration){display:none}
 .training[data-workout-view=summary] .coach-strip{position:static;display:block;transform:none;background:none;border:0;padding:0;text-align:center;width:min(100%,460px);max-width:none}
+.result-heading{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:12px}
 #resultTitle{font-size:1.5rem}
 .result-dial{display:grid;place-items:center;width:clamp(158px,32vh,280px);margin:22px auto}
 .result-dial>*{grid-area:1/1}
@@ -183,9 +184,37 @@ progress::-moz-progress-bar{background:var(--accent)}
 .metrics{display:grid;grid-template-columns:repeat(3,1fr);font-size:.86rem;margin-bottom:22px}
 .metrics div+div{border-left:1px solid var(--line)}
 .metrics strong{display:block;font:700 clamp(1.25rem,5vw,1.6rem)/1.5 Arial,sans-serif;color:white}
-.summary-actions{display:grid;grid-template-columns:2fr 1fr;gap:10px;margin-top:24px}
-#again{grid-column:1/-1}
-#reset{color:var(--muted)}
+.summary-actions{display:grid;grid-template-columns:1fr;gap:10px;margin-top:24px}
+#saveNotice{grid-column:1/-1;font-size:.86rem;font-weight:450;color:var(--muted)}
+#saveNotice:empty{display:none}
+.practice,.quick-audio{display:flex;align-items:center;gap:8px;min-height:44px;font-size:.9rem}
+.practice input{width:20px;height:20px;margin:0}
+.practice span{margin-left:auto;font-size:.79rem;color:var(--muted)}
+.goal-setting[inert]{display:none}
+@media(max-width:900px){
+  .launch{box-shadow:0 -12px 14px 3px var(--bg)}
+  .framing{margin-bottom:4px}
+  .settings>.practice{margin-bottom:5px}
+}
+@media(max-width:500px) and (max-height:710px){
+  .cover{aspect-ratio:2.8}
+  .cover-text{top:10%}
+  .framing{margin-top:8px}
+  .mast{height:52px}
+}
+.quick-audio{grid-column:1/-1;justify-content:space-between;border-top:1px solid var(--line)}
+.quick-audio button{font-size:.88rem;min-height:44px;padding:0 6px}
+.launch .sound-status{grid-column:1/-1;padding:0 0 3px}
+.launch .sound-status:empty{display:none}
+#retryAudio{background:#191c1ef5;color:var(--warm);padding:8px 14px;position:absolute;left:50%;transform:translateX(-50%);bottom:24%;width:max-content;max-width:94%}
+.training[data-workout-view=summary] #retryAudio{display:none}
+#resultTitle.achieved{color:var(--accent)}
+.training[data-workout-view=summary] .result-heading .celebration{display:flex;position:static;transform:none;background:none;color:var(--accent);padding:0}
+.result-heading #celebrationText{display:none}
+@media(max-width:900px){.launch{row-gap:3px;padding-top:0}html{scroll-padding-bottom:170px}}
+@media(max-width:900px) and (max-height:780px){.setup{padding-bottom:calc(158px + env(safe-area-inset-bottom))}}
+@media(min-width:901px){.quick-audio{display:none}}
+@media(max-height:500px){.quick-audio{display:none}}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:22px;padding:18px 22px;width:min(92%,480px);max-height:80dvh}
 dialog::backdrop{background:#000b}
 #closeLog{font-size:1.7rem;min-width:48px}

@@ -8,7 +8,7 @@ export class CountVoice {
 
   announce(keys, language, kind = 'count', onStart) {
     if (language === 'off' || this.pending?.kind === 'goal') return;
-    const request = { keys, language, kind, onStart };
+    const request = { keys, language, kind, onStart, queuedAt: this.audio.context?.currentTime };
     if (kind === 'milestone') {
       this.reward = request;
       this.pending = null;
@@ -22,7 +22,12 @@ export class CountVoice {
   flush() {
     const next = this.reward || this.pending;
     if (!next || this.waiting) return;
-    const { keys, language, kind, onStart } = next;
+    const { language, kind, onStart, queuedAt } = next;
+    // A delayed count takes precedence over optional encouragement. Do not
+    // cascade a long 50/100 reward into a late last-rep reminder.
+    const late = this.audio.context?.currentTime - queuedAt > .25;
+    const keys = late && kind === 'count' && ['final','halfway','eggSteady','eggFirst'].includes(next.keys[1])
+      ? next.keys.slice(0, 1) : next.keys;
     const pack = this.audio.packs.get(language);
     const barrier = this.audio.finished || (!pack?.buffer && !pack?.failed && pack?.ready);
     if (barrier) {

@@ -20,7 +20,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 // Keep camera and audio regression runs short while exercising real 50+ goals.
 async function seedCount(page, count) {
   await page.evaluate(async (count) => {
-    const { SwingCoach } = await import('/coach.mjs?v=swing2');
+    const { SwingCoach } = await import('/coach.mjs?v=coach3');
     const update = SwingCoach.prototype.update;
     SwingCoach.prototype.update = function (...args) {
       this.count = count;
@@ -28,6 +28,91 @@ async function seedCount(page, count) {
       return update.apply(this, args);
     };
   }, count);
+}
+
+async function verifyWorkoutRecovery(browser, url) {
+  const context = await browser.newContext({viewport:{width:375,height:667}});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+  });
+  await page.goto(url);
+  const click = id => page.locator('#' + id).click();
+  const read = id => page.locator('#' + id).textContent();
+  const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('swing-sessions-v1') || '[]'));
+  const saveClip = async () => {
+    const chooser = page.waitForEvent('filechooser');
+    await click('file');
+    await (await chooser).setFiles('/tmp/swing-side.mp4');
+  };
+  await page.selectOption('#sound','beep');
+  await click('testSound');
+  await page.waitForFunction(() => document.querySelector('#soundStatus').textContent.includes('试听提示音'));
+  await page.waitForFunction(() => !document.querySelector('#soundStatus').textContent);
+  let attempts = 0;
+  await page.route('**/audio/zh.mp3*', r => ++attempts === 1 ? r.abort() : r.continue());
+  await page.selectOption('#sound','zh');
+  await click('testSound');
+  await page.waitForFunction(() => document.querySelector('#soundStatus').textContent.includes('暂用提示音'));
+  await click('testSound');
+  await page.waitForFunction(() => document.querySelector('#soundStatus').textContent.includes('试听教练'));
+  assert.equal(attempts, 2);
+  await click('reader');
+  assert.equal(await page.inputValue('#sound'),'off');
+  assert.equal(await page.getAttribute('#count','aria-live'),'polite');
+  await click('reader');
+  assert.equal(await page.inputValue('#sound'),'zh');
+  await click('camera');
+  await page.waitForSelector('#again');
+  assert.equal(await page.isVisible('#statistics'),false);
+  assert.match(await read('status'),/权限/);
+  await click('back');
+  await page.locator('#videoFile').setInputFiles({name:'broken.mp4',mimeType:'video/mp4',buffer:Buffer.from('broken')});
+  await page.waitForSelector('#again');
+  assert.equal(await page.isVisible('#statistics'),false);
+  await click('back');
+  await click('practice');
+  await saveClip();
+  await page.waitForFunction(() => document.querySelector('#feed').currentTime > 2);
+  const background = hidden => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', {value,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    return document.querySelector('#feed').currentTime;
+  },hidden);
+  const pausedAt = await background(true);
+  await page.waitForTimeout(450);
+  assert.equal(await page.locator('#feed').evaluate(v=>v.currentTime),pausedAt);
+  await background(false);
+  await page.waitForSelector('#again',{timeout:45000});
+  assert.equal(await read('totalReps'),'5');
+  assert.equal(await read('resultTitle'),'试练完成');
+  assert.deepEqual(await history(),[]);
+  await click('back');
+  await click('practice');
+  await saveClip();
+  await page.waitForSelector('#again',{timeout:45000});
+  await page.waitForFunction(()=>document.querySelector('#saveNotice').textContent.includes('已保存'));
+  assert.deepEqual((await history()).map(x=>x.count),[5]);
+  await click('back');
+  const other = await context.newPage();
+  await other.goto(url);
+  await other.click('#history');
+  await other.click('#clearLog');
+  await other.click('#confirmClear');
+  await other.waitForSelector('#clearLog',{state:'hidden'});
+  await other.waitForFunction(()=>!localStorage.getItem('swing-sessions-v1'));
+  await page.bringToFront();
+  await saveClip();
+  await page.waitForSelector('#again',{timeout:45000});
+  await page.waitForFunction(()=>document.querySelector('#saveNotice').textContent.includes('已保存'));
+  assert.deepEqual((await history()).map(x=>x.count),[5]);
+  await other.waitForSelector('#sessions article');
+  assert.equal(await other.locator('#sessions article').count(),1);
+  assert.deepEqual(errors,[]);
+  await context.close();
+  console.log('PASS: retry, reader, denied camera, invalid file, 5-rep trial, background, cross-tab deletion');
 }
 
 const browser = await chromium.launch({ channel: 'chromium', args: [
@@ -93,7 +178,7 @@ try {
   page.on('pageerror', (error) => console.log('Page exception:', error.message));
   page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
   const coachModule = await readFile('dist/coach.mjs','utf8');
-  await page.route('**/coach.mjs?v=swing2', (route) => route.fulfill({
+  await page.route('**/coach.mjs?v=coach3', (route) => route.fulfill({
     contentType: 'text/javascript',
     body: coachModule.replace('  update(pose, now) {', `  update(pose, now) {
     window.poseDebug?.push([Math.round(now), pose?.sideways ? [
@@ -301,14 +386,14 @@ try {
   for (const key of ['body','shoulder','hip','torso','wrist','angle','ready','fast','slow','signal','retry']) {
     assert.ok(guide[key]?.[1] > .15, 'missing coach guidance ' + key);
   }
-  assert.ok(['hip', 'body', 'torso', 'shoulder', 'wrist'].some((key) => insufficient.events.clips.includes(guide[key][0])),
-    'insufficient framing plays an audible adjustment');
+  assert.ok(!['hip', 'body', 'torso', 'shoulder', 'wrist'].some(key => insufficient.events.clips.includes(guide[key][0])),
+    'recordings do not instruct the viewer to move');
   const front = await playback('front', 50);
-  assert.ok(front.events.clips.includes(guide.angle[0]), 'an off-angle user hears positioning guidance');
+  assert.ok(!front.events.clips.includes(guide.angle[0]), 'recorded camera angle is reported visually');
   assert.deepEqual(front.events.milestones, [], 'no celebration for invalid movement');
   assert.ok(standard.events.clips.includes(guide.eggFirst[0]), 'the first rep has a new spoken reward');
   assert.equal(front.count, 0);
-  assert.ok(front.events.feedback.some(([, line]) => line === '请转到身体侧面。'));
+  assert.ok(front.events.feedback.some(([, line]) => line === '录像为正面视角，请改用侧面录像。'));
   assert.ok(!front.events.feedback.some(([, line]) => /把髋部|前摆/.test(line)),
     'a front-facing clip gets camera guidance without a technical form judgment');
   assert.equal((await playback('incomplete', 50)).count, 0);
@@ -320,7 +405,7 @@ try {
   await page.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
   assert.equal(await page.locator('#count').textContent(), '50');
   assert.equal(await page.evaluate(() => document.querySelector('video').srcObject), null);
-  await page.locator('#reset').click();
+  await page.locator('#back').click();
   assert.equal(await page.locator('#count').textContent(), '0');
   const ux = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });
   await ux.route('**/vision.mjs', (route) => route.fulfill({ contentType:'text/javascript', body: `
@@ -571,6 +656,7 @@ try {
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(maximum.events.clips.includes(guide['500'][0]), '500 is spoken at the goal');
   console.log('PASS: 50–500 staged integer sliders, upper-bound workout and bilingual counting above 50');
+  await verifyWorkoutRecovery(browser, 'http://127.0.0.1:' + server.address().port);
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {
   await browser.close();

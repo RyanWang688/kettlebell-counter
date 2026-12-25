@@ -1,5 +1,49 @@
 const SIDES = [[11, 13, 15, 23, 25, 27], [12, 14, 16, 24, 26, 28]];
 
+// Use recording time for coverage and wall time for processing cost. A
+// background pause must not look like missing footage or a slower device.
+export class RecordingSampler {
+  constructor() {
+    this.lastMs = 0;
+    this.missingMs = 0;
+    this.usable = 0;
+    this.slow = 0;
+    this.sparse = 0;
+    this.fast = 0;
+  }
+
+  observe(timeMs, reason, inferenceMs, rate) {
+    const gap = timeMs - this.lastMs;
+    if (gap > 255) this.missingMs += gap;
+    this.lastMs = timeMs;
+    if (reason === 'ready' || reason === 'partial') this.usable++;
+
+    // Account for waits between decoded frames as well as inference.
+    // A cold first inference or a single dropped frame is not a trend.
+    // Keep separate streaks: a single slow inference also delays the NEXT
+    // frame callback. Combining them would count one stall twice.
+    this.slow = inferenceMs * rate > 115 ? this.slow + 1 : 0;
+    this.sparse = gap > 115 ? this.sparse + 1 : 0;
+    this.fast = inferenceMs * (rate + .25) < 85 && gap < 100 ? this.fast + 1 : 0;
+    if ((this.slow >= 2 || this.sparse >= 2) && rate > .25) {
+      const cost = this.slow >= 2 ? inferenceMs : gap / rate;
+      this.slow = this.sparse = 0;
+      return Math.max(.25, Math.floor(100 / cost * 4) / 4);
+    }
+    if (this.fast >= 24 && rate < 1) {
+      this.fast = 0;
+      return rate + .25;
+    }
+    return rate;
+  }
+
+  incomplete(endMs) {
+    const tail = endMs - this.lastMs;
+    const missed = this.missingMs + (tail > 255 ? tail : 0);
+    return this.usable < 3 || missed > Math.max(420, endMs * .1);
+  }
+}
+
 function usable(point, confidence) {
   return point && Number.isFinite(point.x) && Number.isFinite(point.y) &&
     (point.visibility ?? 1) >= confidence && point.x >= -.015 && point.x <= 1.015 && point.y >= -.015 && point.y <= 1.015;

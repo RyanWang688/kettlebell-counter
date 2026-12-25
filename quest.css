@@ -12,3 +12,19 @@
 
 .arena video:not([hidden]) ~ .emblem{visibility:hidden}
 @media(max-width:680px){.arena:has(video:not([hidden])){min-height:48svh;scroll-margin-top:12px}}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.top a,.primary,.secondary,.stop-camera{min-height:48px}
+.top a{display:flex;align-items:center}
+.stop-camera{font-size:.9rem;padding-inline:14px}
+.stop-camera:focus-visible{outline-color:#fff;outline-offset:-5px}
+.arena-score strong{font-variant-numeric:tabular-nums}
+#exitDemo{margin-top:8px}
+.status{font-size:.94rem}
+.footer-note{line-height:1.6;font-size:.84rem}
+@media(max-width:680px){
+  .route b{white-space:normal}
+  .mission,.hero-copy,.route,.route li{min-width:0}
+  .game,.hero{grid-template-columns:minmax(0,1fr)}
+  .actions{flex-wrap:wrap}
+  .actions button{flex-basis:7rem}
+}

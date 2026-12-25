@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs?v=swing2';
-import { SwingCoach, referencePace } from './coach.mjs?v=swing2';
-import { PoseTracker, restoreLandmarks } from './tracking.mjs';
+import { CountVoice } from './count-voice.mjs?v=coach3';
+import { SwingCoach, referencePace } from './coach.mjs?v=coach3';
+import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=coach3';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, cues, guidance, rewards } from './sound.mjs?v=swing2';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=coach3';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -54,9 +54,11 @@ function celebrate(session, milestone, message = milestones[milestone]) {
   if (session.celebrated.has(milestone)) return;
   session.celebrated.add(milestone);
   clearTimeout(celebrationTimer);
+  if (milestone === 'goal') byId('resultTitle').before(celebration);
   celebration.hidden = false;
   celebration.dataset.milestone = milestone;
   byId('celebrationText').textContent = message;
+  if (milestone === 'goal') return;
   celebrationTimer = setTimeout(() => { celebration.hidden = true; }, 1900);
 }
 byId('referencePace').textContent = referencePace.target;
@@ -70,9 +72,25 @@ const music = byId('music');
 const sessionMusic = byId('sessionMusic');
 const musicPreference = 'kettlebell-music-enabled';
 const volume = byId('musicVolume');
-const audio = new TrainingAudio((message) => {
-  if (mode.value === 'zh' || mode.value === 'en') soundStatus.textContent = message;
+const practice = byId('practice');
+const reader = byId('reader');
+const retryAudio = byId('retryAudio');
+const audio = new TrainingAudio((message, language) => {
+  if (mode.value !== language) return;
+  soundStatus.textContent = message;
+  retryAudio.hidden = !message;
+  retryAudio.textContent = message ? message + ' 点按重试' : '';
 });
+retryAudio.onclick = async () => {
+  retryAudio.disabled = true;
+  try {
+    await audio.unlock(mode.value);
+    if (audio.context?.state === 'running' && !audio.packs.get(mode.value)?.failed) {
+      retryAudio.hidden = true;
+      soundStatus.textContent = '';
+    }
+  } finally { retryAudio.disabled = false; }
+};
 const countVoice = new CountVoice(audio);
 let activeGoal = Number(target.value);
 let current = null;
@@ -93,10 +111,13 @@ function renderCount() {
 }
 
 function syncMusic() {
+  const sound = reader.checked ? '读屏报数' : mode.selectedOptions[0].textContent;
+  byId('audioSettings').textContent = sound + ' · 音乐' + (music.checked && volume.valueAsNumber ? '开' : '关') + '  ›';
+  byId('testSound').disabled = mode.value === 'off';
   sessionMusic.setAttribute('aria-pressed', String(music.checked));
   volume.disabled = !music.checked;
   fillRange(volume);
-  audio.setMusic(Boolean(current?.running && music.checked), Number(volume.value) / 100 * .62);
+  audio.setMusic(Boolean(current?.running && !current.suspended && (current.url || current.readyAt != null) && music.checked), Number(volume.value) / 100 * .62);
 }
 
 function cueDue(session, key, time) {
@@ -113,17 +134,17 @@ function speakCue(session, key, time) {
 function showOutcome(session, result, sampleTime) {
   if (result.type !== 'rep') session.steadyRun = 0;
   if (result.type === 'limited') {
-    const message = '请让肩、髋和摆动的手腕留在画面内。';
+    const message = session.url ? '录像中肩、髋或手腕不完整。' : '请让肩、髋和摆动的手腕留在画面内。';
     session.feedback = { message, until: sampleTime + 1800 };
     phase(message);
-    session.pendingCue = { key: 'limited', until: sampleTime + 1800 };
+    session.pendingCue = session.url ? null : { key: 'limited', until: sampleTime + 1800 };
     return;
   }
   if (result.type === 'angle') {
-    const message = '请转到身体侧面。';
+    const message = session.url ? '录像为正面视角，请改用侧面录像。' : '请转到身体侧面。';
     session.feedback = { message, until: sampleTime + 900 };
     phase(message);
-    session.pendingCue = { key: 'angle', until: sampleTime + 1200 };
+    session.pendingCue = session.url ? null : { key: 'angle', until: sampleTime + 1200 };
     return;
   }
   if (result.type === 'cue') {
@@ -135,6 +156,7 @@ function showOutcome(session, result, sampleTime) {
   }
   renderCount();
   const count = result.count;
+  session.needsReadyCue = false;
   if (session.lastRepTime != null) {
     const gap = sampleTime - session.lastRepTime;
     if (gap > 0 && gap < 4000) session.intervals.push(gap);
@@ -182,7 +204,8 @@ function showOutcome(session, result, sampleTime) {
   }
   const keys = [String(count)];
   if (count === activeGoal - 1) keys.push('final');
-  else if (milestone === 'halfway') keys.push('halfway');
+  // Leave space for the first cue and the 50/100 rewards on adjacent reps.
+  else if (milestone === 'halfway' && allowHalfway(activeGoal, count)) keys.push('halfway');
   else if (milestone === 'first') keys.push('eggFirst');
   else if (milestone === 'steady') keys.push('eggSteady');
   countVoice.announce(keys, mode.value);
@@ -229,13 +252,23 @@ function describeTracking(session, reason, time) {
   indicator(reason === 'partial' ? 'ready' : reason, label, ['ready', 'partial'].includes(reason) ? 'ready' : 'warn');
   if (!(session.feedback?.until >= time)) {
     const needsHelp = embeddedWeChat && reason === 'body' && time - session.reasonSince >= 2800;
-    phase(needsHelp ? '请到亮一点的位置，或用系统浏览器打开。' : message, ['ready', 'partial'].includes(reason) ? 'quiet' : '');
+    const stablePose = reason === 'ready' || reason === 'partial';
+    const text = session.url
+      ? reason === 'angle' ? '录像为正面视角，请改用侧面录像。'
+      : reason === 'partial' ? '录像分析中 · 局部取景仍可计数。'
+      : stablePose ? '正在分析录像' : '录像分析中 · ' + label
+      : stablePose && coach.count ? '训练中 · ' + label
+      : needsHelp ? '请到亮一点的位置，或用系统浏览器打开。' : message;
+    phase(text, stablePose ? 'quiet' : '');
   }
 }
 
 function playCoaching(session, reason, time) {
   const ready = reason === 'ready' || reason === 'partial';
+  // Recorded posture cannot be adjusted live. Keep technique feedback and counts.
+  if (session.url && !ready) { session.pendingCue = null; return; }
   if (!ready) {
+    session.readySince = null;
     session.trackingLostSince ??= time;
     const stableReason = reason !== 'recovering' && time - session.reasonSince >= 850;
     const key = stableReason ? reason : time - session.trackingLostSince >= 1800 ? 'body' : null;
@@ -245,12 +278,20 @@ function playCoaching(session, reason, time) {
   }
 
   session.trackingLostSince = null;
+  if (!session.url && session.readyAt == null) {
+    session.readySince ??= time;
+    if (time - session.readySince >= 350 || coach.count > 0) {
+      session.readyAt = performance.now();
+      session.needsReadyCue = !coach.count;
+      syncMusic();
+    }
+  }
   if (session.pendingCue) {
     const { key, until } = session.pendingCue;
     if (time > until || speakCue(session, key, time)) session.pendingCue = null;
     else return;
   }
-  if (session.needsReadyCue && time - session.reasonSince >= 550 && speakCue(session, 'ready', time)) {
+  if (!session.url && session.needsReadyCue && session.readyAt != null && time - session.reasonSince >= 350 && speakCue(session, 'ready', time)) {
     session.needsReadyCue = false;
   }
 }
@@ -304,7 +345,14 @@ function showTraining(view) {
   byId('review').hidden = !finished;
   byId('summaryActions').hidden = !finished;
   byId('stop').hidden = finished;
-  (finished ? byId('back') : byId('stop')).focus({ preventScroll: true });
+  if (!finished) {
+    training.append(celebration);
+    previewId++;
+    soundStatus.textContent = '';
+    byId('saveNotice').textContent = '';
+    status.setAttribute('aria-live', reader.checked || mode.value !== 'off' ? 'off' : 'polite');
+  } else status.setAttribute('aria-live', 'polite');
+  (finished ? byId('resultTitle') : byId('stop')).focus({ preventScroll: true });
 }
 
 function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {}) {
@@ -357,16 +405,40 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   if (hadSession && kind === 'error') countVoice.announce(['retry'], mode.value, 'goal');
 }
 
-function keepRecordingSampled(session, inferenceMs) {
-  if (!session.url) return;
-  // Keep the footage moving slowly enough to observe the phases on slower devices.
-  const rate = Math.max(.25, Math.min(1, Math.floor(85 / Math.max(inferenceMs, 1) * 4) / 4));
-  session.slowRecordingFrames = rate < video.playbackRate ? (session.slowRecordingFrames ?? 0) + 1 : 0;
-  if (session.slowRecordingFrames < 2) return;
-  video.playbackRate = rate;
-  byId('sourceIcon').title = `录像播放 ${rate}×`;
-  session.slowRecordingFrames = 0;
+async function playRecording(session) {
+  if (session.suspended || video.ended) return;
+  const attempt = session.playAttempt = Symbol();
+  try {
+    await bounded(video.play(), 10000, 'Recording returned no playable frames');
+  } catch (error) {
+    if (current === session && !session.suspended && session.playAttempt === attempt) throw error;
+  }
 }
+
+document.addEventListener('visibilitychange', () => {
+  const session = current;
+  if (!session) return;
+  if (document.hidden) {
+    if (!session.url) {
+      stop('页面已切到后台，摄像头已关闭。已保留本组次数。');
+      return;
+    }
+    session.suspended = true;
+    session.playAttempt = null;
+    video.pause();
+    countVoice.clear();
+    audio.cancelVoice();
+    syncMusic();
+  } else if (session.suspended) {
+    session.suspended = false;
+    if (!session.playbackStarted || session.switchingEngine) return;
+    session.lastResult = session.lastCallback = performance.now();
+    syncMusic();
+    void playRecording(session).catch(() => {
+      if (current === session) stop('录像未能恢复，请重新选择录像。', { kind: 'error' });
+    });
+  }
+});
 
 function getEngine(options) {
   enginePromise ??= startPoseEngine(options).catch((error) => { enginePromise = null; throw error; });
@@ -374,10 +446,10 @@ function getEngine(options) {
 }
 
 async function start(file) {
-  if (!target.reportValidity()) return;
+  if (!practice.checked && !target.reportValidity()) return;
   stop('正在准备画面…');
   byId('timer').textContent = '00:00';
-  activeGoal = Number(target.value);
+  activeGoal = practice.checked ? 5 : Number(target.value);
   coach.count = 0;
   renderCount();
   target.disabled = true;
@@ -398,6 +470,8 @@ async function start(file) {
   try {
     if (file) {
       session.url = URL.createObjectURL(file);
+      session.sampler = new RecordingSampler();
+      session.suspended = document.hidden;
       video.src = session.url;
       video.preload = 'auto';
     } else {
@@ -436,12 +510,15 @@ async function start(file) {
     if (current !== session) return;
     stage.dataset.engine = engine.background ? 'worker' : 'compatibility';
     stage.dataset.model = engine.quality;
-    if (file) await bounded(video.play(), 10000, 'Recording returned no playable frames');
+    if (file) {
+      session.playbackStarted = true;
+      await playRecording(session);
+    }
     if (current !== session) return;
     stage.classList.add('active');
     session.running = true;
     syncMusic();
-    phase('正在寻找身体位置。');
+    phase(file ? '正在分析录像' : '正在寻找身体位置。');
     indicator('body', '寻找身体');
     session.lastResult = performance.now();
     session.lastCallback = session.lastResult;
@@ -453,7 +530,7 @@ async function start(file) {
       if (current !== session) return;
       const now = performance.now();
       const silence = now - session.lastResult;
-      if (session.switchingEngine) return;
+      if (session.suspended || session.switchingEngine) return;
       if (!session.processing && session.videoCallback && now - session.lastCallback > 1600 && video.readyState >= 2 && video.currentTime !== session.previousTime) {
         video.cancelVideoFrameCallback(session.frame);
         session.videoCallback = false;
@@ -468,21 +545,34 @@ async function start(file) {
         if (speakCue(session, 'signal', (session.sampleTime ?? 0) + silence)) session.needsReadyCue = true;
       }
     }, 750);
-    video.onended = () => { if (current === session) stop(`录像结束。本组 ${coach.count} 次。`, { keepFrame: true, keepVoice: true }); };
+    const finishRecording = () => {
+      if (current !== session || session.processing) return;
+      session.incompleteRecording = session.sampler.incomplete(video.currentTime * 1000);
+      const message = session.incompleteRecording
+        ? '录像结束，分析不完整。请使用画面连续、肩髋和手腕清晰可见的侧面录像重试。'
+        : coach.count ? `录像结束。本组 ${coach.count} 次。` : '录像结束，未识别到完整摆动。请检查侧身角度和动作范围。';
+      stop(message, { keepFrame: true, keepVoice: true });
+    };
+    // The media element can finish before the worker answers for the last frame.
+    if (file) video.onended = () => {
+      session.ended = true;
+      finishRecording();
+    };
 
     const schedule = () => {
       if (current !== session) return;
       session.frame = session.videoCallback ? video.requestVideoFrameCallback(frame) : requestAnimationFrame(frame);
     };
     const frame = async (now, info) => {
-      if (current !== session) return;
+      if (current !== session || session.processing) return;
       session.lastCallback = performance.now();
       const mediaTime = info?.mediaTime ?? video.currentTime;
       // A 34 ms threshold skips alternate frames on a 30 Hz camera.
       const frameDue = directCamera
         ? now - (session.lastSampleAt ?? -Infinity) >= 31
-        : mediaTime !== session.previousTime;
-      if (video.readyState >= 2 && video.videoWidth && video.videoHeight && frameDue) {
+        : file ? mediaTime - (session.previousTime ?? -Infinity) >= .030
+          : mediaTime !== session.previousTime;
+      if (!session.suspended && video.readyState >= 2 && video.videoWidth && video.videoHeight && frameDue) {
         session.lastSampleAt = now;
         session.previousTime = mediaTime;
         session.processing = true;
@@ -491,8 +581,13 @@ async function start(file) {
           const frameInput = poseFrame(session.padded, !engine.background);
           const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
           if (current !== session) return;
+          // A worker may finish after the tab was hidden. Do not speak or
+          // award a rep in the background. Resume on the next decoded frame.
+          if (session.suspended && !session.ended && !video.ended) {
+            schedule();
+            return;
+          }
           session.lastResult = performance.now();
-          keepRecordingSampled(session, session.lastResult - inferenceStarted);
           if (session.stream && engine.background && !session.recovered) {
             if (landmarks?.length) session.emptyFramesSince = null;
             else {
@@ -506,6 +601,13 @@ async function start(file) {
           const sampleTime = directCamera ? now - session.startedAt : mediaTime * 1000;
           session.sampleTime = sampleTime;
           const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
+          if (file) {
+            const rate = session.sampler.observe(sampleTime, result.reason, session.lastResult - inferenceStarted, video.playbackRate);
+            if (rate !== video.playbackRate) {
+              video.playbackRate = rate;
+              byId('sourceIcon').title = `录像播放 ${rate}×`;
+            }
+          }
           drawPose(result.pose);
           describeTracking(session, result.reason, sampleTime);
           const outcome = coach.update(result.incomplete ? null : result.pose, sampleTime);
@@ -526,6 +628,7 @@ async function start(file) {
           }
           session.recovered = true;
           session.switchingEngine = true;
+          if (file) video.pause();
           indicator('recovering', '正在恢复', 'warn');
           phase('正在恢复，次数已保留。');
           try {
@@ -538,6 +641,10 @@ async function start(file) {
             session.lastCallback = performance.now();
             session.lastResult = session.lastCallback;
             session.switchingEngine = false;
+            if (file) {
+              await playRecording(session);
+              if (current === session) syncMusic();
+            }
           } catch {
             if (current === session) stop('无法继续计数，请重新打开画面。', { kind: 'error' });
             return;
@@ -546,9 +653,11 @@ async function start(file) {
           session.processing = false;
         }
       }
-      schedule();
+      if (file && (session.ended || video.ended)) finishRecording();
+      else schedule();
     };
-    schedule();
+    if (file && video.ended) finishRecording();
+    else schedule();
   } catch (error) {
     if (current !== session) return;
     console.error(error);
@@ -567,7 +676,7 @@ async function start(file) {
 
 byId('camera').onclick = () => { audio.unlock(mode.value); void start(); };
 byId('file').onclick = () => {
-  if (!target.reportValidity()) return;
+  if (!practice.checked && !target.reportValidity()) return;
   audio.unlock(mode.value);
   byId('videoFile').click();
 };
@@ -579,6 +688,8 @@ byId('videoFile').onchange = (event) => {
 byId('stop').onclick = () => stop('已停止，保留本组次数。');
 byId('back').onclick = () => {
   stop('设定目标后，打开摄像头或选择录像。');
+  coach.count = 0;
+  renderCount();
   training.hidden = true;
   setup.hidden = false;
   byId('camera').focus({ preventScroll: true });
@@ -590,28 +701,6 @@ for (const [id, shift] of [['decrease', -1], ['increase', 1]]) {
     target.dispatchEvent(new Event('input'));
   };
 }
-byId('reset').onclick = () => {
-  coach.count = 0;
-  coach.clearCycle();
-  if (current) {
-    current.feedback = null;
-    current.pendingCue = null;
-    current.celebrated?.clear();
-    current.steadyRun = 0;
-    current.intervals = [];
-    current.lastRepTime = null;
-    current.spokenCue = null;
-  }
-  clearTimeout(celebrationTimer);
-  celebration.hidden = true;
-  renderCount();
-  countVoice.clear();
-  audio.cancelVoice();
-  if (!current) {
-    phase('已归零。');
-    displayResult({count:0,target:activeGoal,seconds:0},'');
-  }
-};
 for (const button of presets) {
   button.onclick = () => {
     target.value = button.dataset.goal;
@@ -646,27 +735,61 @@ targetRange.oninput = () => {
   target.value = targetRange.value;
   target.oninput();
 };
+let previewId = 0;
 mode.onchange = () => {
+  previewId++;
   countVoice.clear();
   audio.cancelVoice();
   soundStatus.textContent = '';
-  audio.unlock(mode.value);
-  byId('testSound').disabled = mode.value === 'off';
+  retryAudio.hidden = true;
+  syncMusic();
 };
+let previousVoice = mode.value;
+reader.onchange = () => {
+  if (reader.checked) previousVoice = mode.value;
+  mode.value = reader.checked ? 'off' : previousVoice;
+  mode.disabled = reader.checked;
+  byId('count').setAttribute('aria-live', reader.checked ? 'polite' : 'off');
+  mode.onchange();
+};
+practice.onchange = () => {
+  byId('camera').lastChild.textContent = practice.checked ? '试练 5 次' : '开始训练';
+  byId('camera').setAttribute('aria-label', practice.checked ? '打开摄像头，试练 5 次' : '打开摄像头，开始训练');
+  document.querySelector('.goal-setting').inert = practice.checked;
+};
+byId('audioSettings').onclick = () => {
+  const control = reader.checked ? reader : mode;
+  control.scrollIntoView({block:'center'});
+  control.focus({preventScroll:true});
+};
+// Keep a single preview control reachable above the mobile launch bar.
+const compact = matchMedia('(max-width:900px) and (min-height:501px)');
+function placePreview() {
+  const bar = document.querySelector('.quick-audio');
+  const controls = document.querySelector('.sound-controls');
+  (compact.matches ? bar : controls).append(byId('testSound'));
+  if (compact.matches) bar.after(soundStatus);
+  else document.querySelector('.settings-list').append(soundStatus);
+}
+compact.addEventListener('change', placePreview);
+placePreview();
 byId('testSound').onclick = async () => {
+  const id = ++previewId;
   const language = mode.value;
-  const session = current;
-  const button = byId('testSound');
-  button.disabled = true;
+  const valid = () => id === previewId && !current && !setup.hidden;
   soundStatus.textContent = '正在准备试听…';
   try {
     await audio.unlock(language);
-    if (language !== mode.value || session !== current) return;
-    const played = audio.preview(language);
-    soundStatus.textContent = played ? '正在试听教练语音。' :
-      language === 'beep' ? '正在试听提示音。' : '教练语音暂不可用，已启用提示音。';
-  } finally {
-    button.disabled = mode.value === 'off';
+    if (!valid() || audio.packs.get(language)?.failed) return;
+    if (!audio.preview(language)) {
+      soundStatus.textContent = '声音未启动，请检查设备后重试。';
+      return;
+    }
+    soundStatus.textContent = language === 'beep' ? '正在试听提示音。' : '正在试听教练语音。';
+    await (audio.finished || new Promise(resolve => setTimeout(resolve, 350)));
+    if (valid()) soundStatus.textContent = '';
+  } catch {
+    if (valid()) soundStatus.textContent = '试听失败，请重试。';
   }
 };
 try {
@@ -700,18 +823,26 @@ fillRange(targetRange);
 const historyKey = 'swing-sessions-v1';
 const historyDialog = byId('log');
 let previousFile = false;
+let lastResult;
 let sessions = [];
 let stored = true;
-try {
-  const saved = JSON.parse(localStorage.getItem(historyKey) || '[]');
-  if (Array.isArray(saved)) sessions = saved.filter(item =>
-    item && Number.isInteger(item.count) && item.count > 0 && Number.isFinite(item.seconds) &&
-    Number.isInteger(item.target) && Number.isFinite(item.at)).slice(0,30);
-} catch { stored = false; }
+function readSessions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    if (!Array.isArray(saved)) throw new Error('Invalid training log');
+    sessions = saved.filter(item =>
+      item && Number.isInteger(item.count) && item.count > 0 && Number.isFinite(item.seconds) &&
+      Number.isInteger(item.target) && Number.isFinite(item.at)).slice(0,30);
+    stored = true;
+  } catch { stored = false; }
+}
+window.addEventListener('storage', event => {
+  if (historyDialog.open && (event.key === historyKey || event.key === null)) listSessions();
+});
 
 function secondsFor(session) {
   if (!session.running) return 0;
-  const value = session.url ? video.currentTime : (performance.now()-session.startedAt)/1000;
+  const value = session.url ? video.currentTime : session.readyAt == null ? 0 : (performance.now()-session.readyAt)/1000;
   return Number.isFinite(value) ? Math.max(0,value) : 0;
 }
 
@@ -720,12 +851,20 @@ function clockText(seconds) {
   return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
 
-function saveSessions() {
-  try {
-    if (sessions.length) localStorage.setItem(historyKey,JSON.stringify(sessions));
+// Never merge against a snapshot from when this tab was opened.
+async function updateHistory(item) {
+  function write() {
+    readSessions();
+    if (!stored && item) return false;
+    const next = item ? [item,...sessions].slice(0,30) : [];
+    if (item) localStorage.setItem(historyKey,JSON.stringify(next));
     else localStorage.removeItem(historyKey);
-    stored = true;
-  } catch { stored = false; }
+    sessions = next;
+    return true;
+  }
+  try {
+    return navigator.locks ? await navigator.locks.request(historyKey, write) : write();
+  } catch { return false; }
 }
 
 function displayResult(item,kind) {
@@ -768,14 +907,30 @@ function finishSet(session,kind) {
     for(let i=0;i<times.length;i+=stride) item.paces.push(meanPace(times.slice(i,i+stride)));
   }
   displayResult(item,kind);
-  if (session.running && item.count > 0) {
-    sessions = [item,...sessions].slice(0,30);
-    saveSessions();
+  const title = byId('resultTitle');
+  const notice = byId('saveNotice');
+  const noStart = !session.running || (!session.url && !item.count && session.readyAt == null);
+  byId('statistics').hidden = noStart || !!session.incompleteRecording;
+  title.classList.toggle('achieved', kind === 'goal');
+  if (noStart) title.textContent = kind === 'error' ? '未能启动' : '已取消';
+  else if (session.incompleteRecording) title.textContent = '录像分析不完整';
+  else if (practice.checked && kind !== 'error') title.textContent = kind === 'goal' ? '试练完成' : '试练小结';
+  title.setAttribute('aria-describedby', byId('statistics').hidden ? 'status' : 'totalReps resultGoal');
+  if (session.incompleteRecording) notice.textContent = '本段未保存，请重新分析。';
+  else if (practice.checked) notice.textContent = '试练不计入训练记录。';
+  else if (session.running && item.count > 0) {
+    notice.textContent = '正在保存…';
+    updateHistory(item).then(ok => {
+      if (lastResult !== item) return;
+      notice.textContent = ok ? '已保存到本机训练记录。' : '保存失败，请检查浏览器存储权限。';
+    });
   }
+  lastResult = item;
 }
 
 byId('again').onclick = () => byId(previousFile ? 'file' : 'camera').click();
 function listSessions() {
+  readSessions();
   const list = byId('sessions');
   list.replaceChildren();
   byId('storageHint').textContent = stored ? '仅在本机保留最近 30 组，不保存视频。' : '浏览器存储不可用，记录可能无法保存。';
@@ -803,4 +958,11 @@ byId('clearLog').onclick = () => {
   byId('cancelClear').focus();
 };
 byId('cancelClear').onclick = () => { listSessions(); byId('clearLog').focus(); };
-byId('confirmClear').onclick = () => { sessions=[]; saveSessions(); listSessions(); byId('closeLog').focus(); };
+byId('confirmClear').onclick = async () => {
+  byId('confirmClear').disabled = true;
+  const cleared = await updateHistory(null);
+  byId('confirmClear').disabled = false;
+  listSessions();
+  if (!cleared) byId('storageHint').textContent = '清空失败，请检查浏览器存储权限后重试。';
+  byId('closeLog').focus();
+};

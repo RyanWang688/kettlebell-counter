@@ -405,6 +405,24 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   if (hadSession && kind === 'error') countVoice.announce(['retry'], mode.value, 'goal');
 }
 
+// Slow down sustained load in RecordingSampler. For an isolated worker
+// stall, hold the decoder before it skips an entire swing apex.
+async function inferFrame(session, engine, source, now) {
+  let held = false;
+  const hold = session.url && setTimeout(() => {
+    if (current !== session || session.suspended || video.paused || video.ended) return;
+    video.pause();
+    held = true;
+  }, 110 / video.playbackRate);
+  try {
+    const result = await bounded(Promise.resolve(engine.sample(source, now)), 3800, 'Pose frame timed out');
+    if (held && current === session && video.paused && !session.suspended) await playRecording(session);
+    return result;
+  } finally {
+    clearTimeout(hold);
+  }
+}
+
 async function playRecording(session) {
   if (session.suspended || video.ended) return;
   const attempt = session.playAttempt = Symbol();
@@ -579,7 +597,7 @@ async function start(file) {
         try {
           const inferenceStarted = performance.now();
           const frameInput = poseFrame(session.padded, !engine.background);
-          const landmarks = await bounded(Promise.resolve(engine.sample(frameInput.source, now)), 3800, 'Pose frame timed out');
+          const landmarks = await inferFrame(session, engine, frameInput.source, now);
           if (current !== session) return;
           // A worker may finish after the tab was hidden. Do not speak or
           // award a rep in the background. Resume on the next decoded frame.

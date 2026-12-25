@@ -460,7 +460,14 @@ try {
       export async function startPoseEngine(options) {
         const engine = await realStartPoseEngine(options);
         return {...engine, async sample(frame, time) {
-          const [landmarks] = await Promise.all([engine.sample(frame, time), new Promise(r => setTimeout(r, 185))]);
+          const feed = document.querySelector('#feed');
+          const stall = !window.stalled && feed.currentTime > 2.88;
+          const before = feed.currentTime;
+          const [landmarks] = await Promise.all([engine.sample(frame, time), new Promise(r => setTimeout(r, stall ? 1100 : 185))]);
+          if (stall) {
+            window.stalled = true;
+            window.skippedSeconds = feed.currentTime - before;
+          }
           return landmarks;
         }};
       }
@@ -474,7 +481,9 @@ try {
   await slowReplay.waitForFunction(() => document.querySelector('#feed').playbackRate <= .5, null, {timeout:25000});
   await slowReplay.waitForFunction(() => /录像结束/.test(document.querySelector('#status').textContent), null, {timeout:50000});
   assert.equal(await slowReplay.locator('#count').textContent(), '5', 'slower inference still counts all reference swings');
-  console.log('PASS: slow inference uses adaptive replay and counts all reference swings');
+  assert.ok(await slowReplay.evaluate(() => window.stalled && window.skippedSeconds < .25),
+    'hold the decoder through a one-off worker stall');
+  console.log('PASS: slow inference and a stalled worker preserve all reference swings');
   await slowReplay.close();
 
   const recovery = await browser.newPage({ viewport:{width:390,height:844}, permissions:['camera'] });

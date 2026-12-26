@@ -37,6 +37,18 @@ async function verifyWorkoutRecovery(browser, url) {
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+    // Real Web Audio clock/suspension, simulated OS output change and gesture policy.
+    window.playedOffsets = [];
+    window.AudioContext = class extends AudioContext {
+      constructor(options) { super(options); window.output = this; }
+      resume() { return window.blockResume ? Promise.reject(new Error('gesture required')) : super.resume(); }
+      createBufferSource() {
+        const source = super.createBufferSource();
+        const start = source.start.bind(source);
+        source.start = (...args) => { window.playedOffsets.push(args[1]); start(...args); };
+        return source;
+      }
+    };
   });
   await page.goto(url);
   const click = id => page.locator('#' + id).click();
@@ -91,8 +103,28 @@ async function verifyWorkoutRecovery(browser, url) {
   assert.deepEqual(await history(),[]);
   await click('back');
   await click('practice');
+  const guide = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()));
+  await page.evaluate(async () => {
+    window.playedOffsets = [];
+    window.blockResume = true;
+    await window.output.suspend();
+  });
   await saveClip();
+  await page.waitForSelector('#retryAudio');
+  await page.waitForFunction(() => document.querySelector('#count').value === '1');
+  await page.evaluate(() => {
+    window.blockResume = false;
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+  });
+  await page.waitForFunction(offset => window.playedOffsets.includes(offset), guide['1'][0]);
+  await page.waitForSelector('#retryAudio',{state:'hidden'});
   await page.waitForSelector('#again',{timeout:45000});
+  const offsets = await page.evaluate(() => window.playedOffsets);
+  for (let i = 1; i <= 5; i++) {
+    assert.equal(offsets.filter(t => t === guide[i][0]).length, 1, 'exactly one count after device change: ' + i);
+  }
+  console.log('PASS: suspended Web Audio resumes pending rep once after repeated devicechange');
   await page.waitForFunction(()=>document.querySelector('#saveNotice').textContent.includes('已保存'));
   assert.deepEqual((await history()).map(x=>x.count),[5]);
   await click('back');
@@ -105,11 +137,36 @@ async function verifyWorkoutRecovery(browser, url) {
   await other.waitForFunction(()=>!localStorage.getItem('swing-sessions-v1'));
   await page.bringToFront();
   await saveClip();
+  await page.waitForFunction(() => document.querySelector('#feed').currentTime > 1);
+  await page.evaluate(async () => {
+    window.blockResume = true;
+    await window.output.suspend();
+  });
+  await page.waitForSelector('#retryAudio');
+  await page.evaluate(() => { window.blockResume = false; });
+  await click('retryAudio');
+  await page.waitForFunction(() => window.output.state === 'running');
+  await page.waitForSelector('#retryAudio',{state:'hidden'});
   await page.waitForSelector('#again',{timeout:45000});
   await page.waitForFunction(()=>document.querySelector('#saveNotice').textContent.includes('已保存'));
   assert.deepEqual((await history()).map(x=>x.count),[5]);
   await other.waitForSelector('#sessions article');
   assert.equal(await other.locator('#sessions article').count(),1);
+  // A closed context cannot be resumed. Keep completion across a new
+  // context and offer recovery even after switching to the summary.
+  await click('back');
+  await click('practice');
+  await saveClip();
+  await page.waitForFunction(() => document.querySelector('#count').value === '3');
+  await page.evaluate(async () => {
+    await window.output.close();
+    window.playedOffsets = [];
+  });
+  await page.waitForSelector('#again',{timeout:45000});
+  await click('retryAudio');
+  await page.waitForFunction(offset => window.playedOffsets.includes(offset), guide.done[0]);
+  assert.deepEqual(await page.evaluate(() => window.playedOffsets), [guide['5'][0],guide.done[0]]);
+  assert.equal(await page.isVisible('#retryAudio'),false);
   assert.deepEqual(errors,[]);
   await context.close();
   console.log('PASS: retry, reader, denied camera, invalid file, 5-rep trial, background, cross-tab deletion');

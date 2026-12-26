@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs?v=coach3';
+import { CountVoice } from './count-voice.mjs?v=route1';
 import { SwingCoach, referencePace } from './coach.mjs?v=coach3';
-import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=coach3';
+import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=coach3';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=route1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -75,19 +75,28 @@ const volume = byId('musicVolume');
 const practice = byId('practice');
 const reader = byId('reader');
 const retryAudio = byId('retryAudio');
-const audio = new TrainingAudio((message, language) => {
-  if (mode.value !== language) return;
+let outputPaused = false;
+let packWarning = '';
+function updateAudioNotice() {
+  const message = outputPaused ? '声音已暂停。' : packWarning;
   soundStatus.textContent = message;
   retryAudio.hidden = !message;
   retryAudio.textContent = message ? message + ' 点按重试' : '';
+}
+const audio = new TrainingAudio((message, language) => {
+  if (mode.value !== language) return;
+  packWarning = message;
+  updateAudioNotice();
 });
 retryAudio.onclick = async () => {
   retryAudio.disabled = true;
   try {
     await audio.unlock(mode.value);
     if (audio.context?.state === 'running' && !audio.packs.get(mode.value)?.failed) {
-      retryAudio.hidden = true;
-      soundStatus.textContent = '';
+      outputPaused = false;
+      packWarning = '';
+      updateAudioNotice();
+      syncMusic();
     }
   } finally { retryAudio.disabled = false; }
 };
@@ -95,6 +104,36 @@ const countVoice = new CountVoice(audio);
 let activeGoal = Number(target.value);
 let current = null;
 let enginePromise;
+
+function needsAudio() {
+  return !document.hidden && (current || countVoice.pending) &&
+    (mode.value !== 'off' || music.checked);
+}
+function recoverOutput() {
+  if (!needsAudio() || !audio.context) return;
+  if (audio.context.state === 'running') {
+    countVoice.flush();
+    return;
+  }
+  outputPaused = true;
+  updateAudioNotice();
+  void audio.resume();
+}
+audio.onOutputState = state => {
+  if (state !== 'running') {
+    recoverOutput();
+  } else {
+    if (outputPaused) {
+      outputPaused = false;
+      updateAudioNotice();
+    }
+    syncMusic();
+  }
+};
+// Follow the OS-selected output. Some browsers emit only a device change,
+// others only the AudioContext state event. Neither requires microphone access.
+navigator.mediaDevices?.addEventListener?.('devicechange', recoverOutput);
+document.addEventListener('visibilitychange', recoverOutput);
 
 function phase(message, kind = '') {
   if (status.textContent !== message) status.textContent = message;
@@ -171,6 +210,11 @@ function showOutcome(session, result, sampleTime) {
   const praise = reward ? rewards[reward] : '';
   const spokenReward = mode.value === 'zh' ? reward : null;
   if (count >= activeGoal) {
+    if (session.url && session.sampler.incomplete(sampleTime)) {
+      session.incompleteRecording = true;
+      stop('录像分析不完整。请改善照明并保持肩、髋和手腕入镜。');
+      return;
+    }
     countVoice.announce([String(count), spokenReward || 'done'], mode.value, 'goal');
     stop(`目标达成！完成 ${count} 次。${praise}`, { keepFrame: Boolean(session.url), keepVoice: true, kind: 'goal' });
     celebrate(session, 'goal', praise || milestones.goal);
@@ -346,12 +390,16 @@ function showTraining(view) {
   byId('summaryActions').hidden = !finished;
   byId('stop').hidden = finished;
   if (!finished) {
-    training.append(celebration);
+    training.append(celebration, retryAudio);
+    if (audio.context?.state !== 'running') recoverOutput();
     previewId++;
     soundStatus.textContent = '';
     byId('saveNotice').textContent = '';
     status.setAttribute('aria-live', reader.checked || mode.value !== 'off' ? 'off' : 'polite');
-  } else status.setAttribute('aria-live', 'polite');
+  } else {
+    status.setAttribute('aria-live', 'polite');
+    byId('summaryActions').prepend(retryAudio);
+  }
   (finished ? byId('resultTitle') : byId('stop')).focus({ preventScroll: true });
 }
 
@@ -361,6 +409,14 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   const hadSession = Boolean(current);
   if (current) {
     const session = current;
+    // End-of-file, manual stop and early goal must all validate coverage.
+    if (session.url && session.running) {
+      session.incompleteRecording ??= session.sampler.incomplete(kind === 'goal'
+        ? session.sampleTime : video.currentTime * 1000);
+      if (session.incompleteRecording && !kind && !session.ended) {
+        message = '录像分析不完整。请改善照明并保持肩、髋和手腕入镜。';
+      }
+    }
     finishSet(session,kind);
     current = null;
     clearInterval(session.watchdog);
@@ -401,7 +457,10 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   goalStage.disabled = false;
   facing.disabled = false;
   phase(message, kind);
-  if (hadSession) showTraining('summary');
+  if (hadSession) {
+    if (!countVoice.pending) retryAudio.hidden = true;
+    showTraining('summary');
+  }
   if (hadSession && kind === 'error') countVoice.announce(['retry'], mode.value, 'goal');
 }
 
@@ -710,6 +769,7 @@ byId('back').onclick = () => {
   renderCount();
   training.hidden = true;
   setup.hidden = false;
+  if (outputPaused) soundStatus.textContent = '声音暂停，可点试听恢复。';
   byId('camera').focus({ preventScroll: true });
 };
 for (const [id, shift] of [['decrease', -1], ['increase', 1]]) {
@@ -759,7 +819,9 @@ mode.onchange = () => {
   countVoice.clear();
   audio.cancelVoice();
   soundStatus.textContent = '';
-  retryAudio.hidden = true;
+  packWarning = '';
+  outputPaused = false;
+  updateAudioNotice();
   syncMusic();
 };
 let previousVoice = mode.value;

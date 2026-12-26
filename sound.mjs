@@ -71,6 +71,22 @@ const bassLine = [65.41, 55, 58.27, 49];
 const closedHat = [4, 6, 8, 12, 14];
 const bassSteps = [0, 6, 8, 11];
 
+// Complete clauses from the reviewed zh 9b697317 / en 94523228 packs.
+// [relative offset, seconds, gain] normalized to the count loudness.
+const shortCues = {
+  zh: {
+    eggFirst: [0,.71,.7577], eggSteady: [1.13,.64,1.1233],
+    halfway: [0,.72,.879], final: [0,.79,1.2359],
+    fifty: [0,.64,.8521], hundred: [0,.71,.8511],
+    fast: [0,.74,1.0641], slow: [0,.84,.7898]
+  },
+  en: {
+    eggFirst: [0,.71,.8913], eggSteady: [0,.74,.9649],
+    halfway: [0,.61,.875], final: [0,.63,.7612],
+    fast: [0,.71,.9089], slow: [0,.81,.8841]
+  }
+};
+
 export class TrainingAudio {
   constructor(report) {
     this.report = report;
@@ -81,16 +97,46 @@ export class TrainingAudio {
   unlock(language) {
     const Audio = window.AudioContext || window.webkitAudioContext;
     if (!Audio) { this.report('当前浏览器不支持音频。', language); return; }
-    if (!this.context) {
-      try { this.context = new Audio(); }
+    if (!this.context || this.context.state === 'closed') {
+      if (this.context) {
+        this.onPlaybackState?.('closed');
+        clearInterval(this.timer);
+        this.timer = null;
+      }
+      try { this.context = new Audio({latencyHint:'interactive'}); }
       catch { this.report('音频启动失败，请检查浏览器设置。', language); return; }
       this.music = this.context.createGain();
       this.music.gain.value = 0;
       this.music.connect(this.context.destination);
+      const context = this.context;
+      context.addEventListener('statechange', () => {
+        if (this.context !== context) return;
+        this.onPlaybackState?.(context.state);
+        this.onOutputState?.(context.state);
+      });
     }
-    const resumed = this.context.resume().catch(() => this.report('声音暂停，请点按重试。', language));
+    const context = this.context;
+    const resumed = this.resume().then(() => {
+      if (this.context !== context) return;
+      if (context.state === 'running') this.onPlaybackState?.('running');
+      else this.onOutputState?.(context.state);
+    });
     const pack = ['zh', 'en'].includes(language) ? this.loadPack(language) : null;
     return Promise.all([resumed, pack]);
+  }
+
+  async resume() {
+    const context = this.context;
+    if (!context || context.state === 'closed' || context.state === 'running') return;
+    // A browser may leave resume pending until another user gesture.
+    let timeout;
+    try {
+      await Promise.race([context.resume(), new Promise(resolve => {
+        timeout = setTimeout(resolve, 1200);
+      })]);
+    } catch {
+      // Output state drives the retry control, including rejected resumes.
+    } finally { clearTimeout(timeout); }
   }
 
   loadPack(language) {
@@ -221,7 +267,7 @@ export class TrainingAudio {
       const words = numberClips(key, language);
       return words.map((word, index) => {
         const pack = this.packs.get(language);
-        return { buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .075 : .012 };
+        return { numeric: /^\d+$/.test(key), buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .075 : .012 };
       });
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
@@ -243,26 +289,45 @@ export class TrainingAudio {
       return true;
     }
 
+    // Keep the goal intact. Mid-set, fit encouragement between reps. At
+    // 45 spm allow at most ~300 ms of spill into the following count.
+    const key = keys[1];
+    const short = shortCues[language]?.[key];
+    if (short && clips[0].numeric && kind !== 'goal') {
+      const cue = clips.pop();
+      const [offset, duration, gain] = short;
+      const lead = clips.reduce((total, clip) => total + clip.timing[1] + clip.gap, .02);
+      if (lead + duration <= 1.56 || key === 'fast' || key === 'slow') {
+        clips.push({ ...cue, timing: [cue.timing[0] + offset, duration], gain });
+      }
+    }
     return this.playClips(clips, kind);
   }
 
   playClips(clips, kind) {
     const context = this.context;
     if (context?.state !== 'running' || this.finished) return false;
-    // Only explicit user cancellation may stop a scheduled source. Wait for
+    // A reset or output interruption cancels a scheduled source. Wait for
     // every ended event, including queued coaching phrases and English parts.
     this.finished = new Promise(resolve => { this.resolveFinished = resolve; });
     const now = context.currentTime;
     let time = Math.max(now + .02, this.voiceUntil || 0);
-    for (const { buffer, timing: [offset, duration], gap } of clips) {
+    this.numberEnd = Infinity;
+    for (const { buffer, timing: [offset, duration], gap, numeric, gain } of clips) {
       const source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(context.destination);
+      if (gain) {
+        const level = context.createGain();
+        level.gain.value = gain;
+        source.connect(level);
+        level.connect(context.destination);
+      } else source.connect(context.destination);
       this.playing.add(source);
       source.onended = () => {
         if (this.playing.delete(source) && !this.playing.size) this.finishVoice();
       };
       source.start(time, offset, duration);
+      if (numeric) this.numberEnd = time + duration;
       time += duration + gap;
     }
     this.voiceUntil = time;

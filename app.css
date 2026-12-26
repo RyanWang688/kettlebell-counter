@@ -207,7 +207,7 @@ progress::-moz-progress-bar{background:var(--accent)}
 .launch .sound-status{grid-column:1/-1;padding:0 0 3px}
 .launch .sound-status:empty{display:none}
 #retryAudio{background:#191c1ef5;color:var(--warm);padding:8px 14px;position:absolute;left:50%;transform:translateX(-50%);bottom:24%;width:max-content;max-width:94%}
-.training[data-workout-view=summary] #retryAudio{display:none}
+.training[data-workout-view=summary] #retryAudio{position:static;transform:none;max-width:100%;width:100%}
 #resultTitle.achieved{color:var(--accent)}
 .training[data-workout-view=summary] .result-heading .celebration{display:flex;position:static;transform:none;background:none;color:var(--accent);padding:0}
 .result-heading #celebrationText{display:none}

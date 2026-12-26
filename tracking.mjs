@@ -7,6 +7,9 @@ export class RecordingSampler {
     this.lastMs = 0;
     this.missingMs = 0;
     this.usable = 0;
+    this.lateStart = false;
+    this.longestLossMs = 0;
+    this.lostSince = null;
     this.slow = 0;
     this.sparse = 0;
     this.fast = 0;
@@ -16,7 +19,14 @@ export class RecordingSampler {
     const gap = timeMs - this.lastMs;
     if (gap > 255) this.missingMs += gap;
     this.lastMs = timeMs;
-    if (reason === 'ready' || reason === 'partial') this.usable++;
+    if (reason === 'ready' || reason === 'partial') {
+      if (this.lostSince !== null) {
+        this.longestLossMs = Math.max(this.longestLossMs, timeMs - this.lostSince);
+        this.lostSince = null;
+      }
+      if (!this.usable) this.lateStart = timeMs >= 60000 / 45;
+      this.usable++;
+    } else if (this.usable) this.lostSince ??= timeMs;
 
     // Account for waits between decoded frames as well as inference.
     // A cold first inference or a single dropped frame is not a trend.
@@ -40,7 +50,11 @@ export class RecordingSampler {
   incomplete(endMs) {
     const tail = endMs - this.lastMs;
     const missed = this.missingMs + (tail > 255 ? tail : 0);
-    return this.usable < 3 || missed > Math.max(420, endMs * .1);
+    // A blackout past the coach's 420 ms recovery limit can hide the
+    // entire apex. Allow more time to acquire the body at startup.
+    const tailLoss = this.lostSince === null ? 0 : endMs - this.lostSince;
+    return this.usable < 3 || this.lateStart || Math.max(this.longestLossMs, tailLoss) > 420 ||
+      missed > Math.max(420, endMs * .1);
   }
 }
 
@@ -92,11 +106,17 @@ export class PoseTracker {
       const shoulderDepth = Math.abs(near[0].z - far[0].z) * width / torso;
       const hipDepth = Math.abs(near[3].z - far[3].z) * width / torso;
       const sameDepth = shoulderDepth < shoulderSpread * .62 && hipDepth < hipSpread * .72;
-      const wideProfile = shoulderSpread > .64 && hipSpread > .39;
+      // A side-on hinge can look wide when the estimated torso shortens.
+      // Require both depth cues to agree before vetoing the width test.
+      const strongProfile = shoulderDepth > shoulderSpread * 1.5 && hipDepth > hipSpread * 1.5;
+      const wideProfile = shoulderSpread > .64 && hipSpread > .39 && !strongProfile;
       const shallowDepth = sameDepth && shoulderSpread > .51 && hipSpread > .32;
       this.angleVotes.push([time, wideProfile || shallowDepth]);
     }
-    this.angleVotes = this.angleVotes.filter(([at]) => time - at < 220);
+    // At 4–5 fps keep one previous vote, without stretching the normal
+    // smoothing window or carrying votes over a long tracking gap.
+    this.angleVotes = this.angleVotes.filter(([at], i, votes) =>
+      time - at < 220 || (i >= votes.length - 2 && time - at <= 300));
     const front = this.angleVotes.length >= 2 && this.angleVotes.filter(([, forward]) => forward).length / this.angleVotes.length >= .55;
     const selectedWrist = usable(near[2], .35) ? near[2]
       : usable(far[2], .36) ? far[2]

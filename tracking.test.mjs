@@ -40,6 +40,28 @@ test('one dropped section of 300 ms does not invalidate a normal recording', () 
   assert.equal(sampler.incomplete(9600), false);
 });
 
+test('continuous video frames cannot mask a full swing lost to poor visibility', () => {
+  for (const reason of ['body', 'wrist', 'angle']) {
+    for (const from of [0, 1500, 3500]) {
+      const sampler = new RecordingSampler();
+      for (let t = 0; t < 5000; t += 50) {
+        sampler.observe(t, t >= from && t < from + 1500 ? reason : 'ready', 30, 1);
+      }
+      assert.equal(sampler.incomplete(5000), true, reason + ' at ' + from);
+    }
+  }
+});
+
+test('an obscured apex exceeds the recovery limit even with otherwise complete video', () => {
+  for (const loss of [200, 800]) {
+    const sampler = new RecordingSampler();
+    for (let t = 0; t < 9600; t += 50) {
+      sampler.observe(t, t >= 7700 && t < 7700 + loss ? 'torso' : 'ready', 30, 1);
+    }
+    assert.equal(sampler.incomplete(9600), loss === 800);
+  }
+});
+
 function sideView() {
   const points = Array.from({ length: 33 }, () => visibility(.5, .5, 0));
   for (const delta of [0, 1]) {
@@ -107,6 +129,37 @@ test('rejects a front view whose full-body landmarks have shallow relative depth
   points[24].x = .55;
   tracker.sample(points, 640, 480, 0);
   assert.equal(tracker.sample(points, 640, 480, 50).reason, 'angle');
+});
+
+test('two low-rate frontal observations trigger guidance, but stale votes expire', () => {
+  const points = sideView();
+  points[12].x = .65;
+  points[24].x = .59;
+  for (const dt of [220, 230, 250]) {
+    const tracker = new PoseTracker();
+    tracker.sample(points, 640, 480, 0);
+    assert.equal(tracker.sample(points, 640, 480, dt).reason, 'angle');
+    assert.equal(tracker.sample(sideView(), 640, 480, dt + 500).reason, 'ready');
+    assert.equal(tracker.sample(points, 640, 480, dt + 1000).reason, 'ready');
+  }
+});
+
+test('a wide hinge with strong shoulder and hip depth retains side-view tracking', () => {
+  const points = sideView();
+  for (const id of [11, 12, 23, 24]) points[id].z = 0;
+  // Front-facing projection ratios alone would reject this low-light side view.
+  points[12].x = .62;
+  points[24].x = .59;
+  points[12].z = .42;
+  points[24].z = .27;
+  const tracker = new PoseTracker();
+  for (const t of [0, 65, 130, 195]) {
+    assert.equal(tracker.sample(points, 640, 480, t).reason, 'ready');
+  }
+  // A single bad depth estimate must not disable front-view rejection.
+  points[24].z = 0;
+  for (const t of [260, 325, 390]) tracker.sample(points, 640, 480, t);
+  assert.equal(tracker.sample(points, 640, 480, 455).reason, 'angle');
 });
 
 test('uses a visible shoulder and hip even when only opposite sides are seen', () => {

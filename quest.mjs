@@ -1,5 +1,5 @@
 import { SwingCoach } from './coach.mjs?v=coach3';
-import { PoseTracker } from './tracking.mjs';
+import { PoseTracker } from './tracking.mjs?v=route1';
 import { startPoseEngine, bounded } from './vision.mjs';
 import { classifyLift, LiftCycle } from './quest-motion.mjs';
 

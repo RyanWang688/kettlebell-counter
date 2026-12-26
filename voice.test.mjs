@@ -55,11 +55,13 @@ function createVoiceHarness(language = 'zh') {
   const audio = new TrainingAudio(() => {});
   audio.context = {
     state: 'running', currentTime: 0,
+    createGain: () => ({gain:{}, connect(){}}),
     createBufferSource() {
       const source = {
         connect() {},
         start(time, offset, duration) {
           this.key = Object.keys(index).find(k => index[k][0] === offset);
+          this.startAt = time;
           this.end = time + duration;
           sources.push(this);
         },
@@ -214,8 +216,13 @@ test('encouragement, rewards and target completion leave every number audible', 
           else if (n === Math.ceil(goal / 2)) {
             if (allowHalfway(goal, n)) keys.push('halfway');
           } else if (n === 6) keys.push('eggSteady');
+          const firstClip = sources.length;
           counts.announce(keys, language, n === goal ? 'goal' : reward ? 'milestone' : 'count',
-            () => spoken.push(n));
+            () => {
+              const first = sources[firstClip];
+              assert.ok(first && first.startAt - time < .36, language + '/' + goal + '/' + spm + '/' + n);
+              spoken.push(n);
+            });
         }
         while (finished < sources.length) await finish(finished++);
         const id = language + '/' + spm + '/' + goal;
@@ -247,10 +254,68 @@ test('success, ready, correction, interruption and completion have distinct earc
 test('when a reward runs late, drop the extra reminder instead of delaying completion', async () => {
   const {audio, counts, sources, keys, finish} = createVoiceHarness('en');
   counts.announce(['100','eggSteady'], 'en', 'milestone');
-  audio.context.currentTime = 60 / 45;
+  audio.context.currentTime = .5;
   counts.announce(['101','final'], 'en');
   await finish(0);
   await finish(1);
   assert.deepEqual(keys(), ['100','eggSteady','100','1']);
   assert.ok(sources.every(source => !source.stopped));
+});
+
+test('suspended and interrupted outputs keep the newest number and ignore repeated resume', async () => {
+  for (const state of ['suspended', 'interrupted', 'closed']) {
+    const {audio, counts, finish, keys} = createVoiceHarness();
+    counts.announce(['6'], 'zh');
+    audio.context.state = state;
+    audio.onPlaybackState(state);
+    counts.announce(['7'], 'zh');
+    counts.announce(['8','eggSteady'], 'zh');
+    await finish(0);
+    assert.deepEqual(keys(), ['6']);
+    audio.context.state = 'running';
+    audio.onPlaybackState('running');
+    audio.onPlaybackState('running');
+    assert.deepEqual(keys(), ['6','8']);
+    await finish(1);
+    assert.equal(audio.finished, null);
+  }
+});
+
+test('route change during a number replays it, but not after its numeric part has ended', async () => {
+  for (const alreadyHeard of [false,true]) {
+    const {audio, counts, keys, finish} = createVoiceHarness();
+    counts.announce(['50','fifty'], 'zh','goal');
+    if (alreadyHeard) await finish(0);
+    audio.context.state = 'interrupted';
+    audio.onPlaybackState('interrupted');
+    audio.context.state = 'running';
+    audio.onPlaybackState('running');
+    assert.deepEqual(keys(), alreadyHeard ? ['50','fifty','fifty'] : ['50','fifty','50','fifty']);
+  }
+});
+
+test('frozen audio clock cannot revive old reps, and completed sets survive long interruptions', () => {
+  for (const kind of ['count', 'milestone', 'goal']) {
+    const {audio, counts, keys} = createVoiceHarness();
+    audio.context.state = 'suspended';
+    counts.announce(['50','fifty'], 'zh', kind);
+    counts.pending.requestedAt -= 8000;
+    if (kind === 'goal') counts.announce(['51'], 'zh');
+    audio.context.state = 'running';
+    audio.onPlaybackState('running');
+    assert.deepEqual(keys(), kind === 'goal' ? ['50','fifty'] : []);
+  }
+});
+
+test('back or restart cancels interrupted speech and stale callbacks', async () => {
+  const {audio, counts, keys, finish} = createVoiceHarness();
+  counts.announce(['3'], 'zh');
+  counts.announce(['4'], 'zh');
+  audio.context.state = 'suspended';
+  audio.onPlaybackState('suspended');
+  counts.clear();
+  audio.context.state = 'running';
+  audio.onPlaybackState('running');
+  await finish(0);
+  assert.deepEqual(keys(), ['3']);
 });

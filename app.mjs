@@ -482,7 +482,6 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   coach.clearCycle();
   byId('stop').disabled = true;
   byId('camera').disabled = false;
-  byId('file').disabled = false;
   target.disabled = false;
   targetRange.disabled = false;
   goalStage.disabled = false;
@@ -667,7 +666,6 @@ async function start(file) {
   current = session;
   byId('stop').disabled = false;
   byId('camera').disabled = true;
-  byId('file').disabled = true;
   source.textContent = file ? '本地录像' : '正在打开摄像头';
   byId('sourceIcon').dataset.source = file ? 'video' : 'camera';
   indicator('starting', '正在启动');
@@ -686,7 +684,7 @@ async function start(file) {
       if (!await openCamera(session, () => current === session)) return;
     }
 
-    video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
+    video.onerror = () => { if (current === session) stop('无法读取画面，请重新尝试。', { kind: 'error' }); };
     // Lite is faster but guesses hips outside the picture and counts them.
     const engineRequest = getEngine({ compatibility: mobileCamera, quality: 'full', gpu: poseTest === 'gpu' });
     void engineRequest.catch(() => {});
@@ -874,32 +872,34 @@ async function start(file) {
     console.error(error);
     const failures = {
       NotAllowedError: '摄像头权限未开启。请允许这个网站访问摄像头后重试。',
-      NotFoundError: '没有检测到摄像头。你也可以选择本地录像。',
-      NotReadableError: '无法打开摄像头，请检查是否被其他应用占用。',
-      NotSupportedError: '无法播放这段录像。请尝试 MP4 或 WebM。'
+      NotFoundError: '没有检测到摄像头。请连接摄像头后重试。',
+      NotReadableError: '无法打开摄像头，请检查是否被其他应用占用。'
     };
     const cause = error.message === 'camera-permission-timeout' ? '等待摄像头授权超时。请检查浏览器的摄像头权限后重试。'
       : error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。'
       : error.name === 'DownloadError' ? '动作识别下载中断，请检查网络后重试。'
-      : failures[error.name] ?? (stage.classList.contains('active') ? '无法开始计数，请刷新后重试。' : '无法启动训练，请检查摄像头或录像格式后重试。');
+      : failures[error.name] ?? (stage.classList.contains('active') ? '无法开始计数，请刷新后重试。' : '无法启动训练，请检查摄像头后重试。');
     stop(cause, { kind: 'error' });
   }
 }
 
 byId('camera').onclick = () => { audio.unlock(mode.value); void start(); };
-byId('file').onclick = () => {
-  if (!practice.checked && !target.reportValidity()) return;
-  audio.unlock(mode.value);
-  byId('videoFile').click();
-};
-byId('videoFile').onchange = (event) => {
-  const [file] = event.target.files;
-  event.target.value = '';
-  if (file) void start(file);
-};
+// Only for verify-browser.mjs: ?replay counts reference recordings, so every
+// release is checked against real swings. The page itself offers no recordings.
+if (new URLSearchParams(location.search).has('replay')) {
+  const input = document.createElement('input');
+  Object.assign(input, { id: 'videoFile', type: 'file', hidden: true });
+  input.onchange = () => {
+    const [file] = input.files;
+    input.value = '';
+    audio.unlock(mode.value);
+    if (file) void start(file);
+  };
+  document.body.append(input);
+}
 byId('stop').onclick = () => stop('已停止，保留本组次数。');
 byId('back').onclick = () => {
-  stop('设定目标后，打开摄像头或选择录像。');
+  stop('设定目标后，打开摄像头。');
   coach.count = 0;
   renderCount();
   training.hidden = true;
@@ -1037,7 +1037,6 @@ fillRange(targetRange);
 
 const historyKey = 'swing-sessions-v1';
 const historyDialog = byId('log');
-let previousFile = false;
 let lastResult;
 let sessions = [];
 let stored = true;
@@ -1106,7 +1105,7 @@ function displayResult(item,kind) {
       return (2 + i*316/(values.length-1))+','+y;
     }).join(' '));
   }
-  byId('again').textContent = previousFile ? '选择下一段录像' : kind==='error' ? '重新尝试' : '再练一组';
+  byId('again').textContent = kind==='error' ? '重新尝试' : '再练一组';
 }
 
 // A phone may discard a hidden page without any event. Keep the paused set.
@@ -1141,7 +1140,6 @@ function summarize(session) {
 
 function finishSet(session,kind) {
   clearInterval(session.clock);
-  previousFile = Boolean(session.url);
   const item = summarize(session);
   displayResult(item,kind);
   const title = byId('resultTitle');
@@ -1168,7 +1166,7 @@ function finishSet(session,kind) {
   lastResult = item;
 }
 
-byId('again').onclick = () => byId(previousFile ? 'file' : 'camera').click();
+byId('again').onclick = () => byId('camera').click();
 function listSessions() {
   readSessions();
   const list = byId('sessions');

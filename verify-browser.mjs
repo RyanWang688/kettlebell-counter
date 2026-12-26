@@ -57,14 +57,12 @@ async function verifyWorkoutRecovery(browser, url) {
       }
     };
   });
-  await page.goto(url);
+  await page.goto(url + '/?replay');
   const click = id => page.locator('#' + id).click();
   const read = id => page.locator('#' + id).textContent();
   const history = () => page.evaluate(() => JSON.parse(localStorage.getItem('swing-sessions-v1') || '[]'));
   const saveClip = async () => {
-    const chooser = page.waitForEvent('filechooser');
-    await click('file');
-    await (await chooser).setFiles('/tmp/swing-side.mp4');
+    await page.locator('#videoFile').setInputFiles('/tmp/swing-side.mp4');
   };
   await page.selectOption('#sound','beep');
   await click('testSound');
@@ -319,7 +317,7 @@ try {
       Number(pose.reach.toFixed(2)), Number(pose.height.toFixed(2)), Math.round(pose.lean), Math.round(pose.hipAngle)
     ] : pose ? 'front' : null, Number(this.attempt?.peak.toFixed(2)), this.count]);`)
   }));
-  await page.goto('http://127.0.0.1:' + server.address().port);
+  await page.goto('http://127.0.0.1:' + server.address().port + '/?replay');
   assert.equal(await page.title(), '壶铃摆动计数器');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   for (const viewport of [{width:320,height:720},{width:390,height:844},{width:1440,height:900}]) {
@@ -455,9 +453,7 @@ try {
     await stageChoice(goal > 200 ? '进阶' : '新手').check();
     await page.locator('#target').fill(String(goal));
     await page.evaluate(() => { window.coachEvents.feedback = []; window.coachEvents.clips = []; window.coachEvents.milestones = []; window.poseDebug = []; });
-    const chooser = page.waitForEvent('filechooser');
-    await page.locator('#file').click();
-    await (await chooser).setFiles('/tmp/swing-' + name + '.mp4');
+    await page.locator('#videoFile').setInputFiles('/tmp/swing-' + name + '.mp4');
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
     if ((await page.locator('#status').textContent()).includes('目标达成')) {
@@ -503,7 +499,7 @@ try {
   assert.equal(await page.locator('#percent').textContent(), '10%');
   assert.equal(await page.locator('#trend').isVisible(), true);
   assert.ok(Number(await page.locator('#average').textContent()) > 0);
-  assert.equal(await page.locator('#again').textContent(), '选择下一段录像');
+  assert.equal(await page.locator('#again').textContent(), '再练一组');
   const observedReps = standard.events.feedback.filter(([, label]) => label === '已计数。').map(([time]) => time);
   assert.equal(observedReps.length, 5);
   for (const [i, time] of observedReps.entries()) {
@@ -554,6 +550,7 @@ try {
     };`
   }));
   await ux.goto('http://127.0.0.1:' + server.address().port);
+  assert.equal(await ux.locator('#videoFile, a[href*=quest]').count(), 0, 'live training only');
   await ux.locator('#camera').click();
   await ux.locator('#stage.active').waitFor();
   const layers = await ux.locator('#feed, #overlay').evaluateAll(nodes => nodes.map(node => {
@@ -611,11 +608,9 @@ try {
       }
     `
   }));
-  await slowReplay.goto('http://127.0.0.1:' + server.address().port);
+  await slowReplay.goto('http://127.0.0.1:' + server.address().port + '/?replay');
   await slowReplay.locator('#sound').selectOption('off');
-  const slowFile = slowReplay.waitForEvent('filechooser');
-  await slowReplay.locator('#file').click();
-  await (await slowFile).setFiles('/tmp/swing-side.mp4');
+  await slowReplay.locator('#videoFile').setInputFiles('/tmp/swing-side.mp4');
   await slowReplay.waitForFunction(() => document.querySelector('#feed').playbackRate <= .5, null, {timeout:25000});
   await slowReplay.waitForFunction(() => /录像结束/.test(document.querySelector('#status').textContent), null, {timeout:50000});
   assert.equal(await slowReplay.locator('#count').textContent(), '5', 'slower inference still counts all reference swings');
@@ -783,21 +778,6 @@ try {
   assert.deepEqual(queued.actual, queued.expected);
   console.log('PASS: rapid three-digit counts finish intact, coalesce and announce completion');
 
-  const quest = await context.newPage();
-  await quest.goto('http://127.0.0.1:' + server.address().port + '/quest.html');
-  await quest.getByRole('button', {name:'点按试玩'}).click();
-  for (const [name, reps] of [['壶铃硬拉', 3], ['杯式深蹲', 3], ['双手壶铃摆动', 5]]) {
-    await quest.getByRole('heading', {name, exact:true}).waitFor();
-    for (let rep = 0; rep < reps; rep++) await quest.getByRole('button', {name:/模拟一次动作/}).click();
-    await quest.getByRole('button', {name:/下一关|查看挑战结果/}).click();
-  }
-  await quest.getByRole('heading', {name:'远征完成！'}).waitFor();
-  assert.match(await quest.locator('#points').textContent(), /3 \/ 3/);
-  await quest.getByRole('button', {name:/重新出发/}).click();
-  await quest.getByRole('heading', {name:'壶铃硬拉'}).waitFor();
-  assert.match(await quest.locator('#points').textContent(), /0 \/ 3/);
-  await quest.close();
-  console.log('PASS: three quest stages, stars and restart');
   await seedCount(page, 498);
   const maximum = await playback('side', 500);
   assert.equal(maximum.count, 500);

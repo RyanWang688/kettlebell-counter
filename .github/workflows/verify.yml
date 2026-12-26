@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Check swing recognition with controlled landmark sequences
-        run: node --test coach.test.mjs tracking.test.mjs quest-motion.test.mjs voice.test.mjs
+        run: node --test coach.test.mjs tracking.test.mjs voice.test.mjs
       - name: Install media and browser tools
         run: |
           sudo apt-get update -qq
@@ -36,7 +36,7 @@ jobs:
           node split_voice.mjs audio/zh.json audio/zh.mp3 dist/audio
       - name: Assemble public site
         run: |
-          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs download.mjs tracking.mjs vision.mjs pose-worker.js quest.html quest.css quest.mjs quest-motion.mjs dist/
+          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs download.mjs tracking.mjs vision.mjs pose-worker.js dist/
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm
@@ -69,7 +69,6 @@ jobs:
           ffmpeg -y -v error -i /tmp/swing-portrait.mp4 -vf 'scale=448:630,fps=24' -an -c:v libvpx -deadline realtime /tmp/swing-portrait.webm
       - name: Verify the release build with real pose inference, video, and audio
         run: |
-          node quest.browser.mjs
           node verify-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()

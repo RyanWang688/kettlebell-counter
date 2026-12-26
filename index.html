@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0e">
 <title>壶铃摆动计数器</title>
-<link rel="stylesheet" href="./app.css?v=instant1">
+<link rel="stylesheet" href="./app.css?v=focus1">
 </head>
 <body>
 <main id="setup" class="setup" aria-labelledby="setupTitle">
   <header class="mast">
     <div class="wordmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M10 17C6 6 13 4 18 4s12 2 8 13" stroke="currentColor" stroke-width="4" fill="none"/><path d="M4 24C4 8 32 8 32 24q0 5-5 8H9q-5-3-5-8" fill="currentColor"/><path d="m20 14-9 10h6l-1 6 9-10h-6z" fill="#0b0d0e"/></svg>壶铃训练</div>
-    <nav><button id="history" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"/></svg>训练记录</button><a href="./quest.html" class="quest-link">闯关试玩 <span aria-hidden="true">↗</span></a></nav>
+    <nav><button id="history" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"/></svg>训练记录</button></nav>
   </header>
   <div class="setup-grid">
     <section class="intro">
@@ -76,8 +76,6 @@
       <div class="launch">
         <div class="quick-audio"><button type="button" id="audioSettings">声音设置</button></div>
         <button id="camera" type="button" class="primary" aria-label="打开摄像头，开始训练"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-2 2-1l13 8q2 1 0 2L8 21q-2 1-2-1z"/></svg>开始训练</button>
-        <button id="file" type="button" class="ghost"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="m10 9 5 3-5 3z"/></svg>选择录像</button>
-        <input id="videoFile" type="file" accept="video/*,.mov,.mp4,.webm" hidden>
       </div>
       <p class="privacy"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>画面仅在本机处理，不上传</p>
     </section>
@@ -141,7 +139,7 @@
       <svg class="icon-warning" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.3 5.2a2 2 0 0 1 3.4 0l6.6 11.5a2 2 0 0 1-1.7 3H5.4a2 2 0 0 1-1.7-3zM12 10v3.5m0 3h.01"/></svg>
       <output id="tracking" class="workout-sr" aria-live="off">等待开启</output>
     </div>
-    <p id="status" role="status">设定目标后，打开摄像头或选择录像。</p>
+    <p id="status" role="status">设定目标后，打开摄像头。</p>
     <div class="summary-actions" id="summaryActions" hidden>
       <button id="again" type="button" class="primary">再练一组</button><button id="back" type="button" class="ghost">返回设置</button>
       <p id="saveNotice" role="status"></p>
@@ -153,6 +151,6 @@
 <button id="clearLog" class="ghost">清空记录</button>
 <div id="clearConfirm" hidden><p>清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
 </dialog>
-<script type="module" src="./app.mjs?v=instant1"></script>
+<script type="module" src="./app.mjs?v=focus1"></script>
 </body>
 </html>

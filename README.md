@@ -11,3 +11,16 @@ repeats it if it was already heard.
 
 Add `?pose=gpu` or `?pose=cpu` to the address to compare recognition speed on a
 phone. The summary then shows milliseconds per frame and the output delay.
+
+## Training music
+
+Three original loops: power (力量), drive (冲刺) and focus (专注). They are
+composed and synthesised by `render_music.py`, without samples or third-party
+recordings, so there is no outside licence to clear:
+
+```sh
+python render_music.py audio
+```
+
+After a rebuild, update the file versions in `sound.mjs` (first 8 characters of
+each SHA-256).

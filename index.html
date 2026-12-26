@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0e">
 <title>壶铃摆动计数器</title>
-<link rel="stylesheet" href="./app.css?v=focus1">
+<link rel="stylesheet" href="./app.css?v=music1">
 </head>
 <body>
 <main id="setup" class="setup" aria-labelledby="setupTitle">
@@ -70,6 +70,13 @@
         <h2 id="audioHeading">声音</h2>
         <div class="setting"><label for="sound"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg>教练语音</label><div class="sound-controls"><select id="sound"><option value="zh">中文教练</option><option value="en">英文教练</option><option value="beep">提示音</option><option value="off">关闭语音</option></select><button id="testSound" type="button">试听</button></div></div>
         <div class="setting music-setting"><label for="music"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="17" cy="15.5" rx="3" ry="2.5"/></svg>训练音乐</label><input id="musicVolume" type="range" min="0" max="100" value="35" aria-label="音乐音量"><input id="music" type="checkbox" role="switch" checked></div>
+        <div class="setting"><span id="trackLabel">曲目</span><fieldset class="camera-setting" id="musicTrack" aria-labelledby="trackLabel">
+          <div class="segmented">
+            <label><input type="radio" name="musicTrack" value="power" checked><span>力量</span></label>
+            <label><input type="radio" name="musicTrack" value="drive"><span>冲刺</span></label>
+            <label><input type="radio" name="musicTrack" value="focus"><span>专注</span></label>
+          </div>
+        </fieldset></div>
         <label class="practice"><input id="reader" type="checkbox">读屏报数<span>启用时关闭教练语音</span></label>
         <p class="sound-status" id="soundStatus" role="status"></p>
       </div>
@@ -151,6 +158,6 @@
 <button id="clearLog" class="ghost">清空记录</button>
 <div id="clearConfirm" hidden><p>清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
 </dialog>
-<script type="module" src="./app.mjs?v=focus1"></script>
+<script type="module" src="./app.mjs?v=music1"></script>
 </body>
 </html>

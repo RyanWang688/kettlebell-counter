@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -468,4 +469,13 @@ test('tones keep a single tick per rep and can also be withdrawn', () => {
   counts.anticipate('2', 'beep', performance.now());
   counts.announce(['2','done'], 'beep', 'goal');
   assert.deepEqual(notes.slice(2).map(note => note.hz), [740, 523, 659, 880]);
+});
+
+test('each music file is requested by the version of its contents', () => {
+  const player = readFileSync(new URL('./sound.mjs', import.meta.url), 'utf8');
+  for (const track of ['power', 'drive', 'focus']) {
+    const file = readFileSync(new URL(`./audio/music-${track}.mp3`, import.meta.url));
+    const version = createHash('sha256').update(file).digest('hex').slice(0, 8);
+    assert.ok(player.includes(`${track}: '${version}'`), track);
+  }
 });

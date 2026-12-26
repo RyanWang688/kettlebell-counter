@@ -377,7 +377,20 @@ try {
   assert.equal(await preset.getAttribute('aria-pressed'), 'true');
   await page.locator('#music').uncheck();
   assert.equal(await page.locator('#musicVolume').isDisabled(), true);
+  assert.equal(await page.getByRole('radio', { name: '冲刺' }).isDisabled(), true);
   await page.locator('#music').check();
+  // Each choice is heard at once and only its own file is fetched.
+  for (const [name, track] of [['冲刺', 'drive'], ['专注', 'focus'], ['力量', 'power']]) {
+    const file = page.waitForResponse(response => response.url().includes('/audio/music-'));
+    await page.getByRole('radio', { name, exact: true }).check();
+    assert.match((await file).url(), new RegExp('music-' + track));
+    await page.waitForFunction(() => window.coachEvents.looping === 1);
+  }
+  await page.locator('#music').uncheck();
+  await page.waitForFunction(() => window.coachEvents.looping === 0);
+  await page.locator('#music').check();
+  await page.waitForTimeout(9200);
+  assert.equal(await page.evaluate(() => window.coachEvents.looping), 0, 'the preview ends by itself');
   const slider = page.getByRole('slider', { name: '滑动选择目标次数' });
   const targetInput = page.locator('#target');
   const stageChoice = (name) => page.getByRole('radio', { name, exact: true });
@@ -475,6 +488,7 @@ try {
   });
   assert.equal(pack.entries, 524, 'Mandarin counting uses the newly rendered pack');
   assert.ok(pack.bytes > 30000, 'Mandarin counting MP3 is substantial');
+  const rhythmBeforeSession = await page.evaluate(() => window.coachEvents.rhythm);
   const voicesBeforeSession = await page.evaluate(() => window.coachEvents.voice);
   await seedCount(page, 47);
   const target = await playback('side', 50);
@@ -482,7 +496,7 @@ try {
   assert.deepEqual(target.events.milestones, ['goal']);
   console.log('ENGINE', await page.locator('#stage').getAttribute('data-engine'), await page.locator('#stage').getAttribute('data-model'));
   assert.match(await page.locator('#status').textContent(), /目标达成/);
-  assert.equal(target.events.rhythm, 1, 'one continuous music loop');
+  assert.equal(target.events.rhythm - rhythmBeforeSession, 1, 'one continuous music loop');
   assert.equal(await page.evaluate(() => window.coachEvents.looping), 0, 'music stops with the set');
   assert.ok(target.events.voice - voicesBeforeSession >= 5, 'three numbered clips plus final and completion cues');
   assert.ok(target.events.gains.some((gain) => Math.abs(gain - .35 * .62 * .28) < .001), 'music ducks under speech');

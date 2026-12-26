@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p dist/audio
           cp audio/{zh,en}.{json,mp3} dist/audio/
-          cp audio/attacks.json dist/audio/
+          cp audio/attacks.json audio/music-*.mp3 dist/audio/
           node split_voice.mjs audio/zh.json audio/zh.mp3 dist/audio
       - name: Assemble public site
         run: |

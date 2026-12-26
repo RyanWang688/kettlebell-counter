@@ -2,7 +2,7 @@ import { CountVoice } from './count-voice.mjs?v=instant1';
 import { SwingCoach, referencePace } from './coach.mjs?v=apex1';
 import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=instant1';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=music1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -72,6 +72,9 @@ const music = byId('music');
 const sessionMusic = byId('sessionMusic');
 const musicPreference = 'kettlebell-music-enabled';
 const volume = byId('musicVolume');
+const musicTrack = byId('musicTrack');
+const trackPreference = 'kettlebell-music-track';
+let musicPreview = null;
 const practice = byId('practice');
 const reader = byId('reader');
 const retryAudio = byId('retryAudio');
@@ -182,9 +185,10 @@ function syncMusic() {
   byId('audioSettings').textContent = sound + ' · 音乐' + (music.checked && volume.valueAsNumber ? '开' : '关') + '  ›';
   byId('testSound').disabled = mode.value === 'off';
   sessionMusic.setAttribute('aria-pressed', String(music.checked));
-  volume.disabled = !music.checked;
+  volume.disabled = musicTrack.disabled = !music.checked;
   fillRange(volume);
-  audio.setMusic(Boolean(current?.running && !current.suspended && (current.url || current.readyAt != null) && music.checked), Number(volume.value) / 100 * .62);
+  const training = current?.running && !current.suspended && (current.url || current.readyAt != null);
+  audio.setMusic(Boolean((training || musicPreview) && music.checked), Number(volume.value) / 100 * .62);
 }
 
 function cueDue(session, key, time) {
@@ -586,6 +590,7 @@ async function resumeCamera(session) {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden && musicPreview) endMusicPreview();
   const session = current;
   if (!session) return;
   if (!session.url) {
@@ -652,6 +657,7 @@ async function openCamera(session, valid) {
 
 async function start(file) {
   if (!practice.checked && !target.reportValidity()) return;
+  endMusicPreview();
   stop('正在准备画面…');
   byId('timer').textContent = '00:00';
   activeGoal = practice.checked ? 5 : Number(target.value);
@@ -712,6 +718,7 @@ async function start(file) {
     stage.classList.add('active');
     session.running = true;
     void audio.prefetch(mode.value, activeGoal);
+    if (music.checked) void audio.loadMusic();
     void keepAwake(session);
     syncMusic();
     phase(file ? '正在分析录像' : '正在寻找身体位置。');
@@ -1021,6 +1028,28 @@ music.onchange = () => {
   }
   syncMusic();
 };
+// Choosing a track plays three bars of it.
+function endMusicPreview() {
+  clearTimeout(musicPreview);
+  musicPreview = null;
+  syncMusic();
+}
+musicTrack.onchange = () => {
+  const { value } = musicTrack.querySelector(':checked');
+  try { localStorage.setItem(trackPreference, value); } catch {}
+  audio.chooseMusic(value);
+  clearTimeout(musicPreview);
+  musicPreview = setTimeout(endMusicPreview, 9000);
+  void audio.unlock('off');
+  syncMusic();
+};
+try {
+  const saved = musicTrack.querySelector(`[value="${CSS.escape(localStorage.getItem(trackPreference) ?? '')}"]`);
+  if (saved) {
+    saved.checked = true;
+    audio.chooseMusic(saved.value);
+  }
+} catch {}
 sessionMusic.onclick = () => {
   music.checked = !music.checked;
   music.onchange();

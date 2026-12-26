@@ -68,12 +68,12 @@ function numberClips(key, language) {
 import { download } from './download.mjs';
 
 // Two beats per swing at the 40-swing/minute reference pace.
-const interval = 60 / 80 / 4;
-const loopSteps = 64;
-const loopSeconds = loopSteps * interval;
-const bassLine = [65.41, 55, 58.27, 49];
-const closedHat = [4, 6, 8, 12, 14];
-const bassSteps = [0, 6, 8, 11];
+// Original loops from render_music.py. Each file holds a little more than one
+// repeat, so the padding that MP3 adds never falls inside the loop.
+const musicTracks = { power: '8c4158fb', drive: 'f25a5238', focus: '724237ca' };
+const loopSeconds = 24;
+// Music level under speech.
+const duck = .28;
 
 // Complete clauses from the reviewed zh 0c8897c9 / en 94523228 packs.
 // [relative offset, seconds, gain] normalized to the count loudness.
@@ -91,11 +91,28 @@ const shortCues = {
   }
 };
 
+function cutLoop(context, decoded) {
+  const rate = decoded.sampleRate;
+  const length = Math.round(loopSeconds * rate);
+  const from = Math.round(.25 * rate);
+  const blend = Math.round(.02 * rate);
+  const loop = context.createBuffer(decoded.numberOfChannels, length, rate);
+  for (let channel = 0; channel < decoded.numberOfChannels; channel++) {
+    const data = decoded.getChannelData(channel);
+    const cut = data.slice(from, from + length);
+    // Encoding differs slightly between repeats. Blend across the join.
+    for (let i = 0; i < blend; i++) cut[i] += (data[from + length + i] - cut[i]) * (1 - i / blend);
+    loop.getChannelData(channel).set(cut);
+  }
+  return loop;
+}
+
 export class TrainingAudio {
   constructor(report) {
     this.report = report;
     this.packs = new Map();
     this.playing = new Set();
+    this.track = 'power';
   }
 
   unlock(language) {
@@ -118,7 +135,6 @@ export class TrainingAudio {
         this.onOutputState?.(context.state);
       });
     }
-    void this.renderMusic();
     const context = this.context;
     const resumed = this.resume().then(() => {
       if (this.context !== context) return;
@@ -290,39 +306,48 @@ export class TrainingAudio {
     return oscillator;
   }
 
-  // Render the whole loop once. Playback then belongs to the audio thread,
-  // so pose inference on the main thread cannot delay or drop a beat.
-  async renderMusic() {
-    if (this.musicBuffer || this.renderingMusic) return;
-    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const rate = this.context.sampleRate;
-    this.renderingMusic = true;
+  chooseMusic(track) {
+    if (!(track in musicTracks) || track === this.track) return;
+    this.track = track;
+    this.musicBuffer = null;
+    this.stopLoop();
+  }
+
+  // The loop repeats on the audio thread, so pose inference on the main thread
+  // cannot delay or drop a beat.
+  async loadMusic() {
+    if (!this.context || this.musicBuffer || this.loadingMusic === this.track) return;
+    const { context, track } = this;
+    this.loadingMusic = track;
     try {
-      // The second pass contains releases that cross the loop point.
-      const context = new Offline(1, Math.round(2 * loopSeconds * rate), rate);
-      for (let beat = 0; beat < 2 * loopSteps; beat++) this.renderBeat(beat, context.destination);
-      const rendered = await new Promise((resolve, reject) => {
-        context.oncomplete = event => resolve(event.renderedBuffer);
-        context.startRendering()?.catch?.(reject);
-      });
-      const length = Math.round(loopSeconds * rate);
-      const buffer = this.context.createBuffer(1, length, rate);
-      buffer.getChannelData(0).set(rendered.getChannelData(0).subarray(length, 2 * length));
-      this.musicBuffer = buffer;
+      const data = await download(`./audio/music-${track}.mp3?v=${musicTracks[track]}`);
+      const decoded = await context.decodeAudioData(data);
+      if (this.track !== track) return;
+      this.musicBuffer = cutLoop(context, decoded);
       if (this.musicWanted) this.startLoop();
     } catch (error) {
       console.warn('Training music unavailable:', error);
-    } finally { this.renderingMusic = false; }
+    } finally { if (this.loadingMusic === track) this.loadingMusic = null; }
   }
 
   startLoop() {
     if (this.loop || !this.musicBuffer) return;
+    const now = this.context.currentTime;
     const source = this.context.createBufferSource();
+    const fade = this.context.createGain();
     source.buffer = this.musicBuffer;
     source.loop = true;
-    source.connect(this.music);
-    source.start(this.context.currentTime + .05);
-    this.loop = source;
+    source.connect(fade).connect(this.music);
+    source.start(now + .05);
+    this.loop = { source, fade };
+  }
+
+  stopLoop() {
+    if (!this.loop) return;
+    const now = this.context.currentTime;
+    this.loop.fade.gain.setTargetAtTime(0, now, .06);
+    this.loop.source.stop(now + .3);
+    this.loop = null;
   }
 
   setMusic(enabled, volume) {
@@ -332,36 +357,13 @@ export class TrainingAudio {
     const now = this.context.currentTime;
     const ducked = enabled && this.voiceUntil > now;
     this.music.gain.cancelScheduledValues(now);
-    this.music.gain.setTargetAtTime(this.musicVolume * (ducked ? .28 : 1), now, .055);
+    this.music.gain.setTargetAtTime(this.musicVolume * (ducked ? duck : 1), now, .055);
     if (ducked) this.music.gain.setTargetAtTime(this.musicVolume, this.voiceUntil, .12);
     if (enabled) {
-      if (this.context.state !== 'closed') this.startLoop();
-    } else if (this.loop) {
-      this.loop.stop(now + .3);
-      this.loop = null;
-    }
-  }
-
-  renderBeat(beat, destination) {
-    const step = beat % 16;
-    const measure = Math.floor(beat / 16);
-    const bass = bassLine[measure % bassLine.length];
-    const at = beat * interval;
-    if (step === 0 || step === 8 || (measure % 2 === 1 && step === 14)) {
-      this.tone(112, 43, at, .20, step === 0 ? .46 : .33, destination);
-    }
-    if (step === 4 || step === 12) {
-      this.tone(185, 112, at, .105, .18, destination, 'triangle');
-      this.tone(740, 510, at + .008, .055, .037, destination, 'square');
-    }
-    if (closedHat.includes(step)) this.tone(1180, 950, at, .043, .023, destination, 'triangle');
-    if (bassSteps.includes(step)) {
-      this.tone(step === 11 ? bass * 1.5 : bass, step === 11 ? bass * 1.5 : bass, at + .025, .225, .15, destination);
-    }
-    if (step === 2 || step === 10) {
-      this.tone(bass * 4, bass * 4, at + .02, .14, .032, destination, 'triangle');
-      this.tone(bass * 6, bass * 6, at + .02, .12, .020, destination);
-    }
+      if (this.context.state === 'closed') return;
+      this.startLoop();
+      void this.loadMusic();
+    } else this.stopLoop();
   }
 
   // Advice gives way to a counted rep. The status line still shows it.
@@ -519,7 +521,7 @@ export class TrainingAudio {
     }
     this.voiceUntil = time;
     this.voiceKind = kind;
-    this.music.gain.setTargetAtTime((this.musicVolume || 0) * .28, Math.max(now, this.voiceStart - .1), .05);
+    this.music.gain.setTargetAtTime((this.musicVolume || 0) * duck, Math.max(now, this.voiceStart - .1), .05);
     this.music.gain.setTargetAtTime(this.musicVolume || 0, time, .12);
     return true;
   }

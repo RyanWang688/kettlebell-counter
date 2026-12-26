@@ -17,6 +17,8 @@ import pytsmod
 import soundfile as sf
 from scipy.signal import butter, sosfiltfilt, resample_poly
 
+from consistent_voice import describe, even_out
+
 RATE = 24000
 METER = pyln.Meter(RATE, block_size=.2)
 # libsndfile's constant bitrate MP3 encoder attenuates by ~0.45 LU.
@@ -126,11 +128,14 @@ def build(source, dest, lang):
     assert sr == RATE
     index = json.loads(raw_index)
     chunks, pos = [], 0
+    if lang == "zh":
+        numbers = {int(k): mandarin(k, read_clip(data, *t)) for k, t in index.items() if k.isdecimal()}
+        evened = {str(n): level(y) for n, y in even_out(numbers).items()}
     for key, timing in index.items():
         x = read_clip(data, *timing)
         if lang == "zh":
             # Preserve all onsets and the original count-preview beat.
-            y = mandarin(key, x)
+            y = evened[key] if key in evened else mandarin(key, x)
             x[:len(y)] = y
             if len(y) < len(x):
                 x[len(y):] = 0
@@ -158,6 +163,9 @@ def build(source, dest, lang):
         assert -21.1 < r[1] < -19.8 and peak <= -1, (key, r, peak)
         if lang == "zh" and key.isdecimal():
             assert r[-1] < 150, (key, r)
+            # Opening and ending pitch (semitones from 264 Hz) and brightness
+            # (dB). voice.test.mjs compares readings of the same words.
+            r.extend(round(float(v), 2) for v in describe(y)[0])
     if lang == "zh":
         (dest / "checks.json").write_text(json.dumps(report, indent=1))
     print(lang, len(index), digest(mp3), flush=True)

@@ -48,3 +48,27 @@ The 50th and 100th counts use their own encouragement in Mandarin, including
 when they are also the target or halfway mark. A milestone waits for the
 current phrase to finish and takes precedence over ordinary pending counts.
 A final goal supersedes any reward that has not yet started.
+
+## Release pack
+
+`audio/zh.mp3` is built from the audio directory of f374a52 in a single
+encoding pass. Use a clean copy of that directory as INPUT:
+
+```sh
+python balance_voice.py INPUT OUTPUT
+python measure_attacks.py audio
+node --test voice.test.mjs
+```
+
+consistent_voice.py pulls readings of the same words to one pitch and one
+brightness. The last three columns of audio/checks.json hold the opening and
+ending pitch (semitones from 264 Hz) and the brightness (dB). voice.test.mjs
+fails if they drift apart again. After a rebuild, update the pack and attack
+versions in sound.mjs.
+
+audio/attacks.json lists when the beat of each clip is heard (ms). 三百 starts
+with a long consonant, 一百 does not, so equal start times sound uneven.
+
+split_voice.mjs cuts the pack into parts of 50 counts at MP3 frame boundaries,
+without re-encoding. CI publishes the parts. The site loads the phrases and the
+first 50 counts, then the rest of the goal while the set is running.

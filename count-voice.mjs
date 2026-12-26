@@ -1,4 +1,4 @@
-// Finish the active utterance and keep only the latest unspoken rep.
+// Finish the active count, interrupt plain advice, and keep only the latest unspoken rep.
 // A goal owns the next slot, even while the pack is still decoding.
 export class CountVoice {
   constructor(audio) {
@@ -25,12 +25,61 @@ export class CountVoice {
     this.reward = null;
     this.active = null;
     this.waiting = null;
-    if (this.pending) this.pending.interrupted = true;
+    this.spoken = null;
+    if (this.pending) {
+      this.pending.interrupted = true;
+      this.pending.forecast = false;
+      this.pending.wallTime = undefined;
+    }
     if (audio.finished) audio.cancelVoice();
+  }
+
+  // Speak a number for a rep that is about to reach the top. The later
+  // announce() for that rep adds only what follows the number.
+  anticipate(key, language, wallTime) {
+    if (language === 'off' || this.reward || this.pending?.kind === 'goal' ||
+        this.audio.context?.state !== 'running') return false;
+    this.spoken = null;
+    this.pending = { keys: [key], language, kind: 'count', wallTime, forecast: true,
+      queuedAt: this.audio.context.currentTime, requestedAt: performance.now() };
+    this.flush();
+    return true;
+  }
+
+  // The rep was not completed. Withdraw its number unless it is already heard.
+  retract() {
+    if (this.pending?.forecast) this.pending = null;
+    if (this.spoken && this.audio.voiceIsAhead && this.active?.finished === this.audio.finished) {
+      this.audio.cancelVoice();
+      this.active = null;
+    }
+    this.spoken = null;
   }
 
   announce(keys, language, kind = 'count', onStart) {
     if (language === 'off' || this.pending?.kind === 'goal') return;
+    const spoken = this.spoken;
+    this.spoken = null;
+    if (spoken && spoken.key === keys[0] && spoken.language === language &&
+        this.audio.context.state === 'running') {
+      keys = keys.slice(1);
+      if (!keys.length) {
+        onStart?.();
+        return;
+      }
+      if (this.audio.finished && this.active?.finished === this.audio.finished) {
+        this.audio.announce(keys, language, kind, { lead: spoken.lead, append: true });
+        this.active = { ...this.active, keys: [spoken.key, ...keys], kind };
+        onStart?.();
+        return;
+      }
+      const request = { keys, language, kind, onStart, lead: spoken.lead,
+        queuedAt: this.audio.context.currentTime, requestedAt: performance.now() };
+      if (kind === 'milestone') this.reward = request;
+      else this.pending = request;
+      this.flush();
+      return;
+    }
     const context = this.audio.context;
     const interrupted = context && context.state !== 'running';
     const request = { keys, language, kind, onStart, queuedAt: context?.currentTime,
@@ -59,16 +108,18 @@ export class CountVoice {
     // AudioContext.currentTime freezes when Bluetooth or the OS suspends output.
     const age = Math.max(this.audio.context.currentTime - queuedAt,
       (performance.now() - next.requestedAt) / 1000);
-    const late = age > .25 || next.interrupted;
+    const late = !next.lead && (age > .25 || next.interrupted);
     const keys = late && kind === 'count' && ['final','halfway','eggSteady','eggFirst'].includes(next.keys[1])
       ? next.keys.slice(0, 1) : next.keys;
-    const pack = this.audio.packs.get(language);
-    const barrier = this.audio.finished || (!pack?.buffer && !pack?.failed && pack?.ready);
+    const loading = !next.unavailable && this.audio.loadingFor(keys, language);
+    if (!loading) this.audio.yieldCue();
+    const barrier = loading || this.audio.finished;
     if (barrier) {
       this.waiting = barrier;
-      barrier.then(() => {
+      barrier.then(available => {
         if (this.waiting !== barrier) return;
         this.waiting = null;
+        if (available === false && (this.reward || this.pending)) (this.reward || this.pending).unavailable = true;
         this.flush();
       });
       return;
@@ -76,7 +127,15 @@ export class CountVoice {
     // Drop old, interrupted reps after one reference swing. Completion
     // stays available until playback or an explicit session reset.
     if (!(next.interrupted && kind !== 'goal' && age > 1.5)) {
-      if (!this.audio.announce(keys, language, kind)) return;
+      const started = this.audio.announce(keys, language, kind, {
+        lead: next.lead,
+        at: next.wallTime && this.audio.startFor(keys[0], language, next.wallTime)
+      });
+      // An optional phrase that no longer fits is dropped, not queued.
+      if (!started && !next.lead) return;
+      if (next.forecast) {
+        this.spoken = { key: keys[0], language, lead: this.audio.finished ? this.audio.voiceUntil - this.audio.voiceStart : .2 };
+      }
       this.active = { ...next, keys, finished: this.audio.finished, onStart: undefined };
       onStart?.();
     }
@@ -86,6 +145,7 @@ export class CountVoice {
   }
 
   clear() {
+    this.spoken = null;
     this.active = null;
     this.reward = null;
     this.waiting = null;

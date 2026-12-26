@@ -194,3 +194,55 @@ test('varied sample alignment and changing cadence count one rep per complete cy
     }
   }
 });
+
+test('forecasts the top before it happens without counting early', () => {
+  const coach = new SwingCoach();
+  let forecast = null;
+  let seenAt;
+  for (let t = 0; t <= 1100; t += 33) {
+    const height = 1.02 - 1.12 * Math.sin(Math.min(1, Math.max(0, (t - 250) / 900)) * Math.PI);
+    const pose = height > .9 ? { ...backswing, wristObserved: true, lean: 40, height }
+      : { sideways: true, wristObserved: true, upright: height < .7, reach: .9, height, lean: 10 };
+    const result = coach.update(pose, t);
+    if (coach.forecast && !forecast) {
+      forecast = coach.forecast;
+      seenAt = t;
+      assert.equal(coach.count, 0, 'a forecast is not a count');
+    }
+    if (result) assert.deepEqual(result, { type: 'rep', count: 1 });
+  }
+  assert.equal(coach.count, 1);
+  assert.equal(forecast.count, 1);
+  assert.ok(seenAt < 700 - 100, 'known well before the top');
+  assert.ok(Math.abs(forecast.at - 700) < 90, String(forecast.at));
+  assert.equal(coach.forecast, null, 'the confirmed rep closes its forecast');
+});
+
+test('never forecasts a swing without a hinge, an upright finish or enough height', () => {
+  for (const [bottom, top, down] of [
+    [{ ...backswing, bottom: false }, peak, falling],
+    [backswing, { ...peak, upright: false }, { ...falling, upright: false }],
+    [backswing, { ...peak, height: .58 }, { ...falling, height: .85 }]
+  ]) {
+    const coach = new SwingCoach();
+    for (const [pose, t] of [[bottom, 0], [bottom, 45], [rising, 150], [top, 230], [top, 270], [down, 350], [down, 440]]) {
+      coach.update(pose, t);
+      assert.equal(coach.forecast, null);
+    }
+    assert.equal(coach.count, 0);
+  }
+});
+
+test('withdraws a forecast when the swing goes overhead or tracking is lost', () => {
+  for (const fail of [
+    coach => coach.update({ ...peak, height: -.77 }, 330),
+    coach => coach.update({ sideways: false }, 330) ?? coach.update({ sideways: false }, 480),
+  ]) {
+    const coach = new SwingCoach();
+    for (const [pose, t] of [[backswing, 0], [backswing, 45], [rising, 150], [{ ...peak, height: .3 }, 230], [{ ...peak, height: .2 }, 270]]) coach.update(pose, t);
+    assert.ok(coach.forecast);
+    fail(coach);
+    assert.equal(coach.forecast, null);
+    assert.equal(coach.count, 0);
+  }
+});

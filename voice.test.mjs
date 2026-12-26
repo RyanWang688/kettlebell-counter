@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {TrainingAudio,allowHalfway,cues,guidance,rewards} from './sound.mjs';
 
 import { CountVoice } from './count-voice.mjs';
+import { splitVoice } from './split_voice.mjs';
 
 test('Mandarin plays one intact buffer range per utterance', () => {
   const index = JSON.parse(readFileSync(new URL('./audio/zh.json', import.meta.url)));
@@ -55,7 +56,7 @@ function createVoiceHarness(language = 'zh') {
   const audio = new TrainingAudio(() => {});
   audio.context = {
     state: 'running', currentTime: 0,
-    createGain: () => ({gain:{}, connect(){}}),
+    createGain: () => ({gain:{setValueAtTime() {}, linearRampToValueAtTime() {}}, connect(){}}),
     createBufferSource() {
       const source = {
         connect() {},
@@ -95,21 +96,66 @@ test('late ended events protect the full number and phrase, then use the latest 
   assert.ok(sources.every(s => !s.stopped));
 });
 
-test('a goal wins over pending counts without cutting off guidance or its own completion', async () => {
+test('a count fades out plain advice at once, and a goal still completes', async () => {
   const {audio, counts, sources, finish, keys} = createVoiceHarness();
-  audio.announce(['angle'], 'zh');
+  audio.announce(['torso'], 'zh');
+  audio.context.currentTime = .4;
   counts.announce(['498'], 'zh');
+  assert.deepEqual(keys(), ['torso', '498']);
+  assert.ok(sources[0].stopped);
+  assert.ok(sources[1].startAt - .4 < .05, 'four seconds of advice must not delay the count');
   counts.announce(['499', 'final'], 'zh');
   counts.announce(['500', 'done'], 'zh', 'goal');
   counts.announce(['499'], 'zh');
-  assert.deepEqual(keys(), ['angle']);
-  await finish(0);
-  assert.deepEqual(keys(), ['angle', '500', 'done']);
+  assert.deepEqual(keys(), ['torso', '498']);
   await finish(1);
+  assert.deepEqual(keys(), ['torso', '498', '500', 'done']);
   assert.equal(audio.announce(['ready'], 'zh'), false);
   await finish(2);
-  assert.ok(sources.every(s => !s.stopped));
+  await finish(3);
+  assert.ok(sources.slice(1).every(s => !s.stopped));
   assert.equal(audio.finished, null);
+});
+
+test('voice parts cover every clip with the original frames', () => {
+  const read = name => readFileSync(new URL('./audio/' + name, import.meta.url));
+  const index = JSON.parse(read('zh.json'));
+  const parts = splitVoice(index, read('zh.mp3'));
+  assert.deepEqual(parts.map(part => part.id), ['1','2','3','4','5','6','7','8','9','10','cues']);
+  assert.deepEqual(parts.flatMap(part => part.keys), Object.keys(index));
+  assert.ok(parts[0].bytes.length + parts.at(-1).bytes.length < 1.5e6, 'the opening download stays small');
+  for (const { keys, start, bytes } of parts) {
+    const seconds = bytes.length / 288 * 576 / 24000;
+    for (const key of keys) {
+      assert.ok(index[key][0] >= start && index[key][0] + index[key][1] < start + seconds, key);
+    }
+  }
+});
+
+test('parts load on demand, release spoken numbers and survive a failed download', async () => {
+  const audio = new TrainingAudio(() => {});
+  audio.context = { decodeAudioData: async () => ({}) };
+  let offline = false;
+  audio.fetchPart = async part => {
+    if (offline) throw new Error('offline');
+    part.bytes = new ArrayBuffer(8);
+  };
+  const parts = new Map(['1','2','3','cues'].map(id => [id, { start: 0 }]));
+  audio.packs.set('zh', { index: {}, size: 50, parts });
+  assert.equal(await audio.loadingFor(['50','fifty'], 'zh'), undefined);
+  assert.ok(parts.get('1').buffer && parts.get('cues').buffer);
+  assert.equal(audio.loadingFor(['50'], 'zh'), null);
+  audio.advance('zh', 39);
+  await new Promise(resolve => setTimeout(resolve));
+  assert.ok(parts.get('2').buffer, 'the next part is ready before it is needed');
+  audio.advance('zh', 51);
+  assert.equal(parts.get('1').buffer, null);
+  assert.ok(parts.get('cues').buffer);
+  offline = true;
+  assert.equal(await audio.loadingFor(['101'], 'zh'), false);
+  offline = false;
+  assert.equal(await audio.loadingFor(['101'], 'zh'), undefined);
+  assert.ok(parts.get('3').buffer, 'a later count retries');
 });
 
 test('reset discards waiting work and stale events cannot release a new count', async () => {
@@ -318,4 +364,108 @@ test('back or restart cancels interrupted speech and stale callbacks', async () 
   audio.onPlaybackState('running');
   await finish(0);
   assert.deepEqual(keys(), ['3']);
+});
+
+test('an anticipated number starts on time and its confirmation adds only the phrase', async () => {
+  const {audio, counts, sources, finish, keys} = createVoiceHarness();
+  audio.packs.get('zh').attacks = { 50: 60 };
+  audio.context.outputLatency = .04;
+  counts.anticipate('50', 'zh', performance.now() + 300);
+  assert.deepEqual(keys(), ['50']);
+  assert.ok(Math.abs(sources[0].startAt - .2) < .02, 'beat = start + attack + output delay');
+  audio.context.currentTime = .5;
+  counts.announce(['50','fifty'], 'zh', 'milestone');
+  await finish(0);
+  assert.deepEqual(keys(), ['50','fifty']);
+  await finish(1);
+  counts.anticipate('51', 'zh', performance.now());
+  counts.announce(['51'], 'zh');
+  await finish(2);
+  assert.deepEqual(keys(), ['50','fifty','51'], 'no number is repeated');
+});
+
+test('a rejected swing withdraws a number before it is heard and never cuts one that is', async () => {
+  for (const heard of [false, true]) {
+    const {audio, counts, sources, finish, keys} = createVoiceHarness();
+    counts.anticipate('7', 'zh', performance.now() + 250);
+    if (heard) audio.context.currentTime = sources[0].startAt + .1;
+    counts.retract();
+    assert.equal(Boolean(sources[0].stopped), !heard);
+    if (heard) await finish(0);
+    counts.anticipate('7', 'zh', performance.now());
+    counts.announce(['7'], 'zh');
+    assert.deepEqual(keys(), ['7','7'], 'the next valid swing gets the number');
+  }
+});
+
+test('target completion is spoken only after the last rep is confirmed', async () => {
+  const {audio, counts, finish, keys} = createVoiceHarness();
+  counts.anticipate('20', 'zh', performance.now());
+  await finish(0);
+  assert.deepEqual(keys(), ['20']);
+  counts.announce(['20','done'], 'zh', 'goal');
+  assert.deepEqual(keys(), ['20','done']);
+  audio.context.state = 'interrupted';
+  audio.onPlaybackState('interrupted');
+  audio.context.state = 'running';
+  audio.onPlaybackState('running');
+  assert.deepEqual(keys(), ['20','done','done']);
+});
+
+test('an output change during an anticipated number still delivers the confirmed rep once', async () => {
+  const {audio, counts, keys} = createVoiceHarness();
+  counts.anticipate('9', 'zh', performance.now());
+  audio.context.state = 'interrupted';
+  audio.onPlaybackState('interrupted');
+  counts.announce(['9'], 'zh');
+  audio.context.state = 'running';
+  audio.onPlaybackState('running');
+  assert.deepEqual(keys(), ['9','9']);
+});
+
+test('readings of the same words keep one pitch and one brightness', () => {
+  const checks = JSON.parse(readFileSync(new URL('./audio/checks.json', import.meta.url)));
+  const spread = (column, tail) => {
+    const values = [100, 200, 300, 400].map(hundred => checks[hundred + tail].at(column));
+    return Math.max(...values) - Math.min(...values);
+  };
+  const endings = Array.from({length: 99}, (_, i) => spread(-2, i + 1)).sort((a, b) => a - b);
+  const brightness = Array.from({length: 99}, (_, i) => spread(-1, i + 1)).sort((a, b) => a - b);
+  // Before matching: median 3.9 semitones and 3.3 dB.
+  assert.ok(endings[49] < 1 && endings[94] < 2.5, `pitch ${endings[49]} / ${endings[94]} semitones`);
+  assert.ok(brightness[49] < 1 && brightness[94] < 2, `brightness ${brightness[49]} / ${brightness[94]} dB`);
+});
+
+test('every clip has a perceived beat inside its first syllable', () => {
+  const read = name => JSON.parse(readFileSync(new URL('./audio/' + name, import.meta.url)));
+  const attacks = read('attacks.json');
+  for (const language of ['zh', 'en']) {
+    assert.deepEqual(Object.keys(attacks[language]), Object.keys(read(language + '.json')));
+    assert.ok(Object.values(attacks[language]).every(ms => ms >= 0 && ms < 260));
+  }
+});
+
+test('tones keep a single tick per rep and can also be withdrawn', () => {
+  const audio = new TrainingAudio(() => {});
+  audio.context = { currentTime: 0, state: 'running' };
+  audio.music = {gain: {cancelScheduledValues() {}, setTargetAtTime() {}}};
+  const notes = [];
+  audio.tone = (hz, end, at) => {
+    const note = { hz, at, stop() { this.stopped = true; } };
+    notes.push(note);
+    return note;
+  };
+  const counts = new CountVoice(audio);
+  counts.anticipate('1', 'beep', performance.now() + 200);
+  counts.announce(['1','eggFirst'], 'beep');
+  assert.deepEqual(notes.map(note => note.hz), [740]);
+  assert.ok(Math.abs(notes[0].at - .2) < .02);
+  audio.context.currentTime = 1.5;
+  counts.anticipate('2', 'beep', performance.now() + 200);
+  counts.retract();
+  assert.equal(notes[1].stopped, true);
+  audio.context.currentTime = 3;
+  counts.anticipate('2', 'beep', performance.now());
+  counts.announce(['2','done'], 'beep', 'goal');
+  assert.deepEqual(notes.slice(2).map(note => note.hz), [740, 523, 659, 880]);
 });

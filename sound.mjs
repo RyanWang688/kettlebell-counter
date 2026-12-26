@@ -65,13 +65,17 @@ function numberClips(key, language) {
   return words;
 }
 
+import { download } from './download.mjs';
+
 // Two beats per swing at the 40-swing/minute reference pace.
 const interval = 60 / 80 / 4;
+const loopSteps = 64;
+const loopSeconds = loopSteps * interval;
 const bassLine = [65.41, 55, 58.27, 49];
 const closedHat = [4, 6, 8, 12, 14];
 const bassSteps = [0, 6, 8, 11];
 
-// Complete clauses from the reviewed zh 9b697317 / en 94523228 packs.
+// Complete clauses from the reviewed zh 0c8897c9 / en 94523228 packs.
 // [relative offset, seconds, gain] normalized to the count loudness.
 const shortCues = {
   zh: {
@@ -100,8 +104,7 @@ export class TrainingAudio {
     if (!this.context || this.context.state === 'closed') {
       if (this.context) {
         this.onPlaybackState?.('closed');
-        clearInterval(this.timer);
-        this.timer = null;
+        this.loop = null;
       }
       try { this.context = new Audio({latencyHint:'interactive'}); }
       catch { this.report('音频启动失败，请检查浏览器设置。', language); return; }
@@ -115,6 +118,7 @@ export class TrainingAudio {
         this.onOutputState?.(context.state);
       });
     }
+    void this.renderMusic();
     const context = this.context;
     const resumed = this.resume().then(() => {
       if (this.context !== context) return;
@@ -140,35 +144,140 @@ export class TrainingAudio {
   }
 
   loadPack(language) {
-    if (this.packs.has(language) && !this.packs.get(language).failed) return this.packs.get(language).ready;
-    const version = language === 'zh' ? '?v=9b697317' : '?v=94523228';
-    const entry = {};
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
-    this.packs.set(language, entry);
-    entry.ready = Promise.all([
-      fetch(`./audio/${language}.json${version}`, { signal: controller.signal }).then((response) => {
-        if (!response.ok) throw new Error('Missing voice index');
-        return response.json();
-      }),
-      fetch(`./audio/${language}.mp3${version}`, { signal: controller.signal }).then((response) => {
-        if (!response.ok) throw new Error('Missing voice audio');
-        return response.arrayBuffer();
-      }).then((buffer) => this.context.decodeAudioData(buffer))
-    ]).then(([index, buffer]) => {
-      entry.index = index;
-      entry.buffer = buffer;
-      this.report('', language);
-    }).catch(() => {
-      entry.failed = true;
-      this.report('语音未加载，暂用提示音。', language);
-    }).finally(() => clearTimeout(timeout));
+    let entry = this.packs.get(language);
+    if (!entry || entry.failed) {
+      entry = language === 'zh' ? this.openParts(language, '0c8897c9') : this.openWhole(language, '94523228');
+      this.packs.set(language, entry);
+    } else if (entry.parts) {
+      // A long set releases its first numbers. Bring them back for the next.
+      entry.ready = this.openingParts(entry).catch(() => { this.reportMissing(language); });
+    }
     return entry.ready;
   }
 
+  reportMissing(language) {
+    this.report('语音未加载，暂用提示音。', language);
+  }
+
+  // Without this table numbers still play, only their beat is less even.
+  async loadAttacks(entry, language) {
+    try {
+      this.attacks ??= download('./audio/attacks.json?v=a728a1c9')
+        .then(bytes => JSON.parse(new TextDecoder().decode(bytes)));
+      entry.attacks = (await this.attacks)[language];
+    } catch { this.attacks = null; }
+  }
+
+  openWhole(language, version) {
+    const entry = {};
+    const load = file => download(`./audio/${language}.${file}?v=${version}`);
+    void this.loadAttacks(entry, language);
+    entry.ready = Promise.all([load('json'), load('mp3').then(bytes => this.context.decodeAudioData(bytes))])
+      .then(([index, buffer]) => {
+        entry.index = JSON.parse(new TextDecoder().decode(index));
+        entry.buffer = buffer;
+        this.report('', language);
+      }).catch(() => {
+        entry.failed = true;
+        this.reportMissing(language);
+      });
+    return entry;
+  }
+
+  // Large packs come in parts of 50 counts plus one for the phrases.
+  openParts(language, version) {
+    const entry = { version };
+    void this.loadAttacks(entry, language);
+    const load = name => download(`./audio/${language}${name}.json?v=${version}`)
+      .then(bytes => JSON.parse(new TextDecoder().decode(bytes)));
+    entry.ready = Promise.all([load(''), load('-parts')]).then(([index, { size, parts }]) => {
+      entry.index = index;
+      entry.size = size;
+      entry.parts = new Map(Object.entries(parts).map(([id, start]) =>
+        [id, { start, url: `./audio/${language}-${id}.mp3?v=${version}` }]));
+      return this.openingParts(entry);
+    }).then(() => this.report('', language)).catch(() => {
+      entry.failed = true;
+      this.reportMissing(language);
+    });
+    return entry;
+  }
+
+  openingParts(entry) {
+    return Promise.all([this.loadPart(entry.parts.get('1')), this.loadPart(entry.parts.get('cues'))]);
+  }
+
+  fetchPart(part) {
+    part.fetching ??= download(part.url).then(bytes => { part.bytes = bytes; })
+      .finally(() => { part.fetching = null; });
+    return part.fetching;
+  }
+
+  // Keep the small compressed file and decode it again whenever needed.
+  loadPart(part) {
+    if (part.buffer) return Promise.resolve();
+    part.loading ??= (part.bytes ? Promise.resolve() : this.fetchPart(part))
+      .then(() => this.context.decodeAudioData(part.bytes.slice(0)))
+      .then(buffer => { part.buffer = buffer; })
+      .finally(() => { part.loading = null; });
+    return part.loading;
+  }
+
+  partFor(pack, word) {
+    return pack.parts.get(/^\d+$/.test(word) ? String(Math.ceil(Number(word) / pack.size)) : 'cues');
+  }
+
+  clip(language, word) {
+    const pack = this.packs.get(language);
+    const timing = pack?.index?.[word];
+    if (!timing) return {};
+    if (!pack.parts) return { buffer: pack.buffer, timing };
+    const part = this.partFor(pack, word);
+    return { buffer: part?.buffer, timing: [timing[0] - (part?.start ?? 0), timing[1]] };
+  }
+
+  // Resolves when these words can be tried, or null if nothing is on its way.
+  loadingFor(keys, language) {
+    const pack = this.packs.get(language);
+    if (!pack || pack.failed || pack.buffer) return null;
+    if (!pack.parts) return pack.ready;
+    const missing = keys.flatMap(key => numberClips(key, language)).map(word => this.partFor(pack, word))
+      .filter(part => part && !part.buffer);
+    if (!missing.length) return null;
+    return Promise.all(missing.map(part => this.loadPart(part))).then(() => this.report('', language), () => {
+      // This count uses the tone. The next one tries the download again.
+      this.reportMissing(language);
+      return false;
+    });
+  }
+
+  // Fetch the rest of the set in order, after the camera is running.
+  async prefetch(language, goal) {
+    const pack = this.packs.get(language);
+    await pack?.ready;
+    if (!pack?.parts) return;
+    for (let id = 1; id <= Math.ceil(goal / pack.size); id++) {
+      const part = pack.parts.get(String(id));
+      if (part && !part.bytes) await this.fetchPart(part).catch(() => {});
+    }
+  }
+
+  // Decode one part ahead and release numbers that cannot be spoken again.
+  advance(language, count) {
+    const pack = this.packs.get(language);
+    if (!pack?.parts) return;
+    const current = Math.ceil(count / pack.size);
+    for (const [id, part] of pack.parts) {
+      if (id !== 'cues' && Number(id) < current) part.buffer = null;
+    }
+    const next = pack.parts.get(String(Math.ceil((count + 12) / pack.size)));
+    if (next) void this.loadPart(next).catch(() => {});
+  }
+
   tone(frequency, endFrequency, time, duration, volume, destination, waveform = 'sine') {
-    const oscillator = this.context.createOscillator();
-    const gain = this.context.createGain();
+    const { context } = destination;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
     oscillator.type = waveform;
     oscillator.frequency.setValueAtTime(frequency, time);
     oscillator.frequency.exponentialRampToValueAtTime(endFrequency, time + duration);
@@ -178,53 +287,95 @@ export class TrainingAudio {
     oscillator.connect(gain).connect(destination);
     oscillator.start(time);
     oscillator.stop(time + duration);
+    return oscillator;
+  }
+
+  // Render the whole loop once. Playback then belongs to the audio thread,
+  // so pose inference on the main thread cannot delay or drop a beat.
+  async renderMusic() {
+    if (this.musicBuffer || this.renderingMusic) return;
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const rate = this.context.sampleRate;
+    this.renderingMusic = true;
+    try {
+      // The second pass contains releases that cross the loop point.
+      const context = new Offline(1, Math.round(2 * loopSeconds * rate), rate);
+      for (let beat = 0; beat < 2 * loopSteps; beat++) this.renderBeat(beat, context.destination);
+      const rendered = await new Promise((resolve, reject) => {
+        context.oncomplete = event => resolve(event.renderedBuffer);
+        context.startRendering()?.catch?.(reject);
+      });
+      const length = Math.round(loopSeconds * rate);
+      const buffer = this.context.createBuffer(1, length, rate);
+      buffer.getChannelData(0).set(rendered.getChannelData(0).subarray(length, 2 * length));
+      this.musicBuffer = buffer;
+      if (this.musicWanted) this.startLoop();
+    } catch (error) {
+      console.warn('Training music unavailable:', error);
+    } finally { this.renderingMusic = false; }
+  }
+
+  startLoop() {
+    if (this.loop || !this.musicBuffer) return;
+    const source = this.context.createBufferSource();
+    source.buffer = this.musicBuffer;
+    source.loop = true;
+    source.connect(this.music);
+    source.start(this.context.currentTime + .05);
+    this.loop = source;
   }
 
   setMusic(enabled, volume) {
     if (!this.context) return;
     this.musicVolume = enabled ? volume : 0;
+    this.musicWanted = enabled;
     const now = this.context.currentTime;
     const ducked = enabled && this.voiceUntil > now;
     this.music.gain.cancelScheduledValues(now);
     this.music.gain.setTargetAtTime(this.musicVolume * (ducked ? .28 : 1), now, .055);
     if (ducked) this.music.gain.setTargetAtTime(this.musicVolume, this.voiceUntil, .12);
-    if (!enabled) {
-      clearInterval(this.timer);
-      this.timer = null;
-    } else if (!this.timer) {
-      this.beat = 0;
-      this.nextBeat = this.context.currentTime + .05;
-      this.timer = setInterval(() => this.scheduleBeat(), 35);
-      this.scheduleBeat();
+    if (enabled) {
+      if (this.context.state !== 'closed') this.startLoop();
+    } else if (this.loop) {
+      this.loop.stop(now + .3);
+      this.loop = null;
     }
   }
 
-  scheduleBeat() {
-    const now = this.context.currentTime;
-    if (this.nextBeat < now - interval) this.nextBeat = now + .02;
-    while (this.nextBeat < now + .13) {
-      const step = this.beat % 16;
-      const measure = Math.floor(this.beat / 16);
-      const bass = bassLine[measure % bassLine.length];
-      const at = Math.max(now, this.nextBeat);
-      if (step === 0 || step === 8 || (measure % 2 === 1 && step === 14)) {
-        this.tone(112, 43, at, .20, step === 0 ? .46 : .33, this.music);
-      }
-      if (step === 4 || step === 12) {
-        this.tone(185, 112, at, .105, .18, this.music, 'triangle');
-        this.tone(740, 510, at + .008, .055, .037, this.music, 'square');
-      }
-      if (closedHat.includes(step)) this.tone(1180, 950, at, .043, .023, this.music, 'triangle');
-      if (bassSteps.includes(step)) {
-        this.tone(step === 11 ? bass * 1.5 : bass, step === 11 ? bass * 1.5 : bass, at + .025, .225, .15, this.music);
-      }
-      if (step === 2 || step === 10) {
-        this.tone(bass * 4, bass * 4, at + .02, .14, .032, this.music, 'triangle');
-        this.tone(bass * 6, bass * 6, at + .02, .12, .020, this.music);
-      }
-      this.beat++;
-      this.nextBeat += interval;
+  renderBeat(beat, destination) {
+    const step = beat % 16;
+    const measure = Math.floor(beat / 16);
+    const bass = bassLine[measure % bassLine.length];
+    const at = beat * interval;
+    if (step === 0 || step === 8 || (measure % 2 === 1 && step === 14)) {
+      this.tone(112, 43, at, .20, step === 0 ? .46 : .33, destination);
     }
+    if (step === 4 || step === 12) {
+      this.tone(185, 112, at, .105, .18, destination, 'triangle');
+      this.tone(740, 510, at + .008, .055, .037, destination, 'square');
+    }
+    if (closedHat.includes(step)) this.tone(1180, 950, at, .043, .023, destination, 'triangle');
+    if (bassSteps.includes(step)) {
+      this.tone(step === 11 ? bass * 1.5 : bass, step === 11 ? bass * 1.5 : bass, at + .025, .225, .15, destination);
+    }
+    if (step === 2 || step === 10) {
+      this.tone(bass * 4, bass * 4, at + .02, .14, .032, destination, 'triangle');
+      this.tone(bass * 6, bass * 6, at + .02, .12, .020, destination);
+    }
+  }
+
+  // Advice gives way to a counted rep. The status line still shows it.
+  yieldCue() {
+    if (!this.finished || this.voiceKind !== 'cue') return;
+    const now = this.context.currentTime;
+    this.cueGain.gain.setValueAtTime(1, now);
+    this.cueGain.gain.linearRampToValueAtTime(0, now + .03);
+    for (const source of this.playing) source.stop(now + .03);
+    this.playing.clear();
+    this.music.gain.cancelScheduledValues(now);
+    this.voiceUntil = now + .03;
+    this.voiceKind = null;
+    this.finishVoice();
   }
 
   finishVoice() {
@@ -234,7 +385,8 @@ export class TrainingAudio {
   }
 
   cancelVoice() {
-    for (const source of this.playing) source.stop();
+    for (const source of [...this.playing, ...this.pings ?? []]) source?.stop();
+    this.pings = null;
     this.playing.clear();
     this.finishVoice();
     this.voiceUntil = 0;
@@ -250,30 +402,51 @@ export class TrainingAudio {
     if (this.voiceKind === 'preview') this.cancelVoice();
     if (language !== 'zh') return this.announce(['ready'], language, 'preview');
     // The reviewed pauses are already in the audio between 8 and 13.
-    const pack = this.packs.get('zh');
-    const first = pack?.index?.['8'];
-    const last = pack?.index?.['13'];
-    if (!first || !last) return this.announce(['ready'], language, 'goal');
-    return this.playClips([{buffer: pack.buffer, timing: [first[0], last[0] + last[1] - first[0]], gap: 0}], 'preview');
+    const { buffer, timing: first } = this.clip('zh', '8');
+    const { timing: last } = this.clip('zh', '13');
+    if (!buffer || !first || !last) return this.announce(['ready'], language, 'goal');
+    return this.playClips([{buffer, timing: [first[0], last[0] + last[1] - first[0]], gap: 0}], 'preview');
   }
 
-  announce(keys, language, kind = 'cue') {
+  // Context time at which a clip must start for its beat to be heard at
+  // wallTime (performance.now). Outputs report their own delay.
+  startFor(key, language, wallTime) {
+    const context = this.context;
+    if (!context) return undefined;
+    const delay = context.outputLatency || context.baseLatency || 0;
+    const [word] = numberClips(key, language);
+    const attack = (this.packs.get(language)?.attacks?.[word] ?? 0) / 1000;
+    return context.currentTime + (wallTime - performance.now()) / 1000 - delay - attack;
+  }
+
+  // Start time of a voice that has been scheduled but cannot be heard yet.
+  get voiceIsAhead() {
+    return Boolean(this.finished || this.pings?.length) && this.context.currentTime < this.voiceStart - .005;
+  }
+
+  // options.at: context time for the first clip. options.lead: seconds of
+  // speech this phrase continues, when its number was started earlier.
+  // options.append: join the number that is still playing without a break.
+  announce(keys, language, kind = 'cue', { at, lead: spoken = 0, append = false } = {}) {
     const context = this.context;
     if (!context || context.state !== 'running' || language === 'off') return false;
     const now = context.currentTime;
-    if (this.finished || (kind === 'cue' && this.voiceUntil > now)) return false;
+    if ((this.finished && !append) || (kind === 'cue' && this.voiceUntil > now)) return false;
 
     const clips = keys.flatMap((key) => {
       const words = numberClips(key, language);
       return words.map((word, index) => {
-        const pack = this.packs.get(language);
-        return { numeric: /^\d+$/.test(key), buffer: pack?.buffer, timing: pack?.index?.[word], gap: index === words.length - 1 ? .075 : .012 };
+        return { numeric: /^\d+$/.test(key), ...this.clip(language, word), gap: index === words.length - 1 ? .075 : .012 };
       });
     });
     if (clips.some(({ buffer, timing }) => !buffer || !timing)) {
       if (language !== 'beep' && !this.packs.get(language)?.failed && kind === 'cue') return false;
+      // With tones only, a counted rep is its tick. Extra phrases stay silent.
+      if (spoken && kind !== 'goal') return false;
+      this.pings = [];
+      this.voiceStart = Math.max(now, at || 0);
       const ping = (hz, delay = 0, duration = .13) =>
-        this.tone(hz, hz, now + delay, duration, .24, context.destination);
+        this.pings.push(this.tone(hz, hz, Math.max(now, at || 0) + delay, duration, .24, context.destination));
       // Reserve the single high tick exclusively for a counted rep.
       if (keys.includes('done') || (kind === 'goal' && /^\d+$/.test(keys[0]))) {
         ping(523); ping(659, .15); ping(880, .30, .21);
@@ -291,28 +464,42 @@ export class TrainingAudio {
 
     // Keep the goal intact. Mid-set, fit encouragement between reps. At
     // 45 spm allow at most ~300 ms of spill into the following count.
-    const key = keys[1];
+    const key = spoken ? keys[0] : keys[1];
     const short = shortCues[language]?.[key];
-    if (short && clips[0].numeric && kind !== 'goal') {
+    if (short && (spoken || clips[0].numeric) && kind !== 'goal') {
       const cue = clips.pop();
       const [offset, duration, gain] = short;
-      const lead = clips.reduce((total, clip) => total + clip.timing[1] + clip.gap, .02);
+      const lead = clips.reduce((total, clip) => total + clip.timing[1] + clip.gap, spoken || .02);
       if (lead + duration <= 1.56 || key === 'fast' || key === 'slow') {
         clips.push({ ...cue, timing: [cue.timing[0] + offset, duration], gain });
       }
     }
-    return this.playClips(clips, kind);
+    // The number already used the time that this extra phrase needs.
+    if (!clips.length) return false;
+    const played = this.playClips(clips, kind, at, append);
+    if (clips[0].numeric && kind !== 'preview') this.advance(language, Number(keys[0]));
+    return played;
   }
 
-  playClips(clips, kind) {
+  playClips(clips, kind, at = 0, append = false) {
     const context = this.context;
-    if (context?.state !== 'running' || this.finished) return false;
+    if (context?.state !== 'running' || (this.finished && !append)) return false;
     // A reset or output interruption cancels a scheduled source. Wait for
     // every ended event, including queued coaching phrases and English parts.
-    this.finished = new Promise(resolve => { this.resolveFinished = resolve; });
+    if (!append) this.finished = new Promise(resolve => { this.resolveFinished = resolve; });
     const now = context.currentTime;
-    let time = Math.max(now + .02, this.voiceUntil || 0);
-    this.numberEnd = Infinity;
+    // Clips end in silence, so a phrase may start a little inside it.
+    let time = Math.max(now + .005, (this.voiceUntil || 0) - (append ? .06 : 0), at);
+    if (append) this.music.gain.cancelScheduledValues(now);
+    else {
+      this.voiceStart = time;
+      this.numberEnd = Infinity;
+    }
+    let output = context.destination;
+    if (kind === 'cue') {
+      output = this.cueGain = context.createGain();
+      output.connect(context.destination);
+    }
     for (const { buffer, timing: [offset, duration], gap, numeric, gain } of clips) {
       const source = context.createBufferSource();
       source.buffer = buffer;
@@ -320,8 +507,8 @@ export class TrainingAudio {
         const level = context.createGain();
         level.gain.value = gain;
         source.connect(level);
-        level.connect(context.destination);
-      } else source.connect(context.destination);
+        level.connect(output);
+      } else source.connect(output);
       this.playing.add(source);
       source.onended = () => {
         if (this.playing.delete(source) && !this.playing.size) this.finishVoice();
@@ -332,7 +519,7 @@ export class TrainingAudio {
     }
     this.voiceUntil = time;
     this.voiceKind = kind;
-    this.music.gain.setTargetAtTime((this.musicVolume || 0) * .28, now, .05);
+    this.music.gain.setTargetAtTime((this.musicVolume || 0) * .28, Math.max(now, this.voiceStart - .1), .05);
     this.music.gain.setTargetAtTime(this.musicVolume || 0, time, .12);
     return true;
   }

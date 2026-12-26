@@ -1,13 +1,33 @@
 // Reference for chest-height hardstyle swings: Meigh et al. (2019), doi:10.1186/s13102-019-0130-z.
 export const referencePace = Object.freeze({ target: 40, min: 35, max: 45 });
 
+// Peaks outside this range (torso lengths below the shoulder) are not counted.
+const lowest = .56;
+const highest = -.66;
+// Typical time from chest level to the top until this person's own is known.
+const typicalRise = 285;
+
+function vertex(path) {
+  let i = 0;
+  for (let j = 1; j < path.length; j++) if (path[j][1] < path[i][1]) i = j;
+  const [time, height] = path[i];
+  if (!i || i === path.length - 1) return time;
+  const [before, a] = path[i - 1], [after, b] = path[i + 1];
+  // Parabola through the highest sample and its neighbours.
+  const left = (a - height) / (time - before), right = (b - height) / (after - time);
+  return left + right > 0 ? time + (left * (after - time) - right * (time - before)) / (2 * (left + right)) : time;
+}
+
 export class SwingCoach {
   constructor() {
     this.count = 0;
+    this.rises = [];
     this.clearCycle();
   }
 
   clearCycle() {
+    this.forecast = null;
+    this.lastSample = null;
     this.lastObservedAt = null;
     this.frameMs = null;
     this.missingFrames = 0;
@@ -24,6 +44,51 @@ export class SwingCoach {
   }
 
   update(pose, now) {
+    const swing = this.attempt;
+    const previous = this.lastSample;
+    const result = this.judge(pose, now);
+    if (pose?.sideways && pose.wristObserved !== false && Number.isFinite(pose.height)) {
+      this.lastSample = [now, pose.height];
+      if (this.attempt) this.follow(this.attempt, previous, pose.height, now);
+    }
+    if (result?.type === 'rep' && swing?.levelAt != null) {
+      const rise = vertex([...swing.path, [now, pose.height]]) - swing.levelAt;
+      if (rise > 120 && rise < 600) this.rises = [...this.rises.slice(-2), rise];
+    }
+    this.forecast = this.predict();
+    return result;
+  }
+
+  follow(swing, previous, height, now) {
+    if (swing.levelAt == null) {
+      if (height > lowest || swing.peak === Infinity) return;
+      const gap = previous && now - previous[0];
+      swing.levelAt = gap > 0 && gap <= 230 && previous[1] > lowest
+        ? now - gap * (lowest - height) / (previous[1] - height) : now;
+      swing.path = previous ? [previous] : [];
+    }
+    swing.path.push([now, height]);
+  }
+
+  // Everything needed to accept a rep except the way down is visible before
+  // the top. Say when the top is due. Only judge() may change the count.
+  predict() {
+    const swing = this.attempt;
+    if (!swing?.hinge || !swing.extension || swing.levelAt == null || swing.peak > lowest) return null;
+    // One noisy frame must not withdraw a number that may already be heard.
+    if (swing.forecast) return swing.peak < highest ? null : swing.forecast;
+    if (this.lastOffAngle !== null && this.lastOffAngle >= swing.startedAt) return null;
+    const rises = [...this.rises].sort((a, b) => a - b);
+    const at = swing.levelAt + (rises.length ? rises[rises.length >> 1] : typicalRise);
+    const [[before, from], [time, height]] = swing.path.length > 1 ? swing.path.slice(-2) : [[0, 0], [0, 0]];
+    // Slowing evenly towards the top covers half the distance of steady speed.
+    const projected = time > before && time < at
+      ? height + Math.min(0, (height - from) / (time - before)) * (at - time) / 2 : swing.peak;
+    if (Math.min(projected, swing.peak) < highest + .06) return null;
+    return swing.forecast = { count: this.count + 1, at };
+  }
+
+  judge(pose, now) {
     const observed = pose?.sideways && pose.wristObserved !== false;
     const gap = now - (this.lastObservedAt ?? now);
     // At 5–7 fps one missed inference spans 286–400 ms. Estimate the
@@ -111,8 +176,8 @@ export class SwingCoach {
     this.attempt = null;
     this.setupSince = pose.setup ? now : null;
     const cue = !swing.hinge ? 'hinge'
-      : swing.peak < -.66 ? 'overhead'
-      : swing.peak > .56 ? 'low'
+      : swing.peak < highest ? 'overhead'
+      : swing.peak > lowest ? 'low'
       : !swing.extension ? 'finish' : null;
     if (cue) {
       this.clearCadence();

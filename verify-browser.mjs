@@ -20,7 +20,7 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 // Keep camera and audio regression runs short while exercising real 50+ goals.
 async function seedCount(page, count) {
   await page.evaluate(async (count) => {
-    const { SwingCoach } = await import('/coach.mjs?v=coach3');
+    const { SwingCoach } = await import('/coach.mjs?v=apex1');
     const update = SwingCoach.prototype.update;
     SwingCoach.prototype.update = function (...args) {
       this.count = count;
@@ -29,6 +29,13 @@ async function seedCount(page, count) {
     };
   }, count);
 }
+
+// Offsets as passed to start(): relative to the part holding the clip.
+const voiceGuide = page => page.evaluate(async () => {
+  const [index, { size, parts }] = await Promise.all(['zh', 'zh-parts'].map(name => fetch('/audio/' + name + '.json').then(r => r.json())));
+  return Object.fromEntries(Object.entries(index).map(([key, [offset, duration]]) =>
+    [key, [offset - parts[/^\d+$/.test(key) ? Math.ceil(key / size) : 'cues'], duration]]));
+});
 
 async function verifyWorkoutRecovery(browser, url) {
   const context = await browser.newContext({viewport:{width:375,height:667}});
@@ -64,7 +71,7 @@ async function verifyWorkoutRecovery(browser, url) {
   await page.waitForFunction(() => document.querySelector('#soundStatus').textContent.includes('试听提示音'));
   await page.waitForFunction(() => !document.querySelector('#soundStatus').textContent);
   let attempts = 0;
-  await page.route('**/audio/zh.mp3*', r => ++attempts === 1 ? r.abort() : r.continue());
+  await page.route('**/audio/zh-1.mp3*', r => ++attempts === 1 ? r.abort() : r.continue());
   await page.selectOption('#sound','zh');
   await click('testSound');
   await page.waitForFunction(() => document.querySelector('#soundStatus').textContent.includes('暂用提示音'));
@@ -103,7 +110,7 @@ async function verifyWorkoutRecovery(browser, url) {
   assert.deepEqual(await history(),[]);
   await click('back');
   await click('practice');
-  const guide = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()));
+  const guide = await voiceGuide(page);
   await page.evaluate(async () => {
     window.playedOffsets = [];
     window.blockResume = true;
@@ -172,6 +179,75 @@ async function verifyWorkoutRecovery(browser, url) {
   console.log('PASS: retry, reader, denied camera, invalid file, 5-rep trial, background, cross-tab deletion');
 }
 
+// A phone call or a glance at another app must not end a live set.
+async function verifyCameraPause(browser, url) {
+  const context = await browser.newContext({ permissions: ['camera'], viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.locks = [];
+    window.spoken = [];
+    navigator.wakeLock.request = async () => {
+      const lock = { released: false, async release() { this.released = true; } };
+      window.locks.push(lock);
+      return lock;
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    const stop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop) window.spoken.push(this.spoken = { offset: args[1], at: args[0] });
+      return start.apply(this, args);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      if (this.spoken && this.context.currentTime < this.spoken.at) this.spoken.withdrawn = true;
+      return stop.apply(this, args);
+    };
+  });
+  await page.goto(url);
+  await page.locator('#target').fill('8');
+  await page.locator('#camera').click();
+  const background = hidden => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await page.waitForFunction(() => Number(document.querySelector('#count').value) >= 2, null, { timeout: 40000 });
+  assert.equal(await page.evaluate(() => window.locks.filter(l => !l.released).length), 1, 'screen stays on');
+  await page.waitForTimeout(500);
+  await background(true);
+  const paused = await page.evaluate(() => ({ count: document.querySelector('#count').value, stream: document.querySelector('#feed').srcObject,
+    draft: JSON.parse(localStorage.getItem('swing-draft-v1')), held: window.locks.filter(l => !l.released).length }));
+  assert.equal(paused.stream, null, 'the camera is off in the background');
+  assert.equal(paused.held, 0);
+  assert.equal(String(paused.draft.count), paused.count);
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('#count').textContent(), paused.count);
+  // Leaving again before the camera is back extends the same pause.
+  await background(false);
+  await background(true);
+  const again = await page.evaluate(() => JSON.parse(localStorage.getItem('swing-draft-v1')));
+  assert.equal(again.seconds, paused.draft.seconds, 'paused time is not training time');
+  await background(false);
+  await page.waitForFunction(() => /目标达成/.test(document.querySelector('#status').textContent), null, { timeout: 45000 });
+  assert.equal(await page.locator('#totalReps').textContent(), '8');
+  await page.waitForFunction(() => document.querySelector('#saveNotice').textContent.includes('已保存'));
+  const saved = await page.evaluate(() => [JSON.parse(localStorage.getItem('swing-sessions-v1')), localStorage.getItem('swing-draft-v1')]);
+  assert.deepEqual(saved[0].map(item => item.count), [8], 'one record for the whole set');
+  assert.equal(saved[1], null);
+  const guide = await voiceGuide(page);
+  const heard = await page.evaluate(() => window.spoken.filter(s => !s.withdrawn).map(s => s.offset));
+  for (let n = 1; n <= 8; n++) {
+    assert.equal(heard.filter(offset => offset === guide[n][0]).length, 1, 'number spoken once: ' + n);
+  }
+  // A page discarded while paused still leaves its set in the history.
+  await page.evaluate(() => localStorage.setItem('swing-draft-v1', JSON.stringify({ at: 1, count: 3, target: 8, seconds: 9 })));
+  await page.reload();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('swing-sessions-v1')).length === 2);
+  assert.deepEqual(errors, []);
+  await context.close();
+  console.log('PASS: a live set pauses in the background, resumes, and speaks every number once');
+}
+
 const browser = await chromium.launch({ channel: 'chromium', args: [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   '--use-file-for-fake-video-capture=/tmp/swing-camera.y4m'
@@ -235,7 +311,7 @@ try {
   page.on('pageerror', (error) => console.log('Page exception:', error.message));
   page.on('console', (message) => { if (message.type() === 'error') console.log('Browser:', message.text()); });
   const coachModule = await readFile('dist/coach.mjs','utf8');
-  await page.route('**/coach.mjs?v=coach3', (route) => route.fulfill({
+  await page.route('**/coach.mjs?v=apex1', (route) => route.fulfill({
     contentType: 'text/javascript',
     body: coachModule.replace('  update(pose, now) {', `  update(pose, now) {
     window.poseDebug?.push([Math.round(now), pose?.sideways ? [
@@ -256,14 +332,19 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(() => {
-    window.coachEvents = { rhythm: 0, voice: 0, clips: [], feedback: [], gains: [], milestones: [] };
-    const oscillatorStart = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (...arguments_) {
-      window.coachEvents.rhythm++;
-      return oscillatorStart.apply(this, arguments_);
-    };
+    window.coachEvents = { rhythm: 0, looping: 0, voice: 0, clips: [], feedback: [], gains: [], milestones: [] };
     const voiceStart = AudioBufferSourceNode.prototype.start;
+    const sourceStop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.stop = function (...arguments_) {
+      if (this.loop) window.coachEvents.looping--;
+      return sourceStop.apply(this, arguments_);
+    };
     AudioBufferSourceNode.prototype.start = function (...arguments_) {
+      if (this.loop) {
+        window.coachEvents.rhythm++;
+        window.coachEvents.looping++;
+        return voiceStart.apply(this, arguments_);
+      }
       window.coachEvents.voice++;
       window.coachEvents.clips.push(arguments_[1]);
       return voiceStart.apply(this, arguments_);
@@ -303,7 +384,7 @@ try {
   const targetInput = page.locator('#target');
   const stageChoice = (name) => page.getByRole('radio', { name, exact: true });
   const goals = (name) => page.getByRole('group', {name}).getByRole('button').allTextContents();
-  assert.deepEqual(await goals('新手快捷目标'), ['50 次', '100 次', '150 次', '200 次']);
+  assert.deepEqual(await goals('新手快捷目标'), ['10', '20', '50', '100', '150', '200']);
   assert.equal(await page.getByRole('group', { name: '进阶快捷目标' }).isVisible(), false);
   await slider.press('End');
   assert.equal(await targetInput.inputValue(), '200');
@@ -333,8 +414,8 @@ try {
   await stageChoice('新手').check();
   await slider.press('Home');
   await page.locator('#decrease').click();
-  assert.equal(await targetInput.inputValue(), '50');
-  await targetInput.fill('49');
+  assert.equal(await targetInput.inputValue(), '5');
+  await targetInput.fill('4');
   assert.equal(await targetInput.evaluate((input) => input.validity.rangeUnderflow), true);
   await targetInput.fill('50.5');
   assert.equal(await targetInput.evaluate((input) => input.validity.stepMismatch), true);
@@ -380,8 +461,7 @@ try {
     await page.waitForFunction(() => /录像结束|目标达成|无法|中断/.test(document.querySelector('#status').textContent), null, { timeout: 25000 });
     assert.match(await page.locator('#status').textContent(), /录像结束|目标达成/);
     if ((await page.locator('#status').textContent()).includes('目标达成')) {
-      const offset = await page.evaluate(goal => fetch('/audio/zh.json').then(r => r.json())
-        .then(index => index[goal === 50 ? 'fifty' : goal === 100 ? 'hundred' : 'done'][0]), goal);
+      const offset = (await voiceGuide(page))[goal === 50 ? 'fifty' : goal === 100 ? 'hundred' : 'done'][0];
       await page.waitForFunction((offset) => window.coachEvents.clips.at(-1) === offset, offset, {timeout:8000});
     }
     const count = Number(await page.locator('#count').textContent());
@@ -394,7 +474,7 @@ try {
   };
 
   const pack = await page.evaluate(async () => {
-    const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh.mp3').then(r=>r.arrayBuffer())]);
+    const [index, bytes] = await Promise.all([fetch('/audio/zh.json').then(r=>r.json()), fetch('/audio/zh-1.mp3').then(r=>r.arrayBuffer())]);
     return { entries: Object.keys(index).length, bytes: bytes.byteLength };
   });
   assert.equal(pack.entries, 524, 'Mandarin counting uses the newly rendered pack');
@@ -406,7 +486,8 @@ try {
   assert.deepEqual(target.events.milestones, ['goal']);
   console.log('ENGINE', await page.locator('#stage').getAttribute('data-engine'), await page.locator('#stage').getAttribute('data-model'));
   assert.match(await page.locator('#status').textContent(), /目标达成/);
-  assert.ok(target.events.rhythm > 5);
+  assert.equal(target.events.rhythm, 1, 'one continuous music loop');
+  assert.equal(await page.evaluate(() => window.coachEvents.looping), 0, 'music stops with the set');
   assert.ok(target.events.voice - voicesBeforeSession >= 5, 'three numbered clips plus final and completion cues');
   assert.ok(target.events.gains.some((gain) => Math.abs(gain - .35 * .62 * .28) < .001), 'music ducks under speech');
   const endRhythm = await page.evaluate(() => window.coachEvents.rhythm);
@@ -439,7 +520,7 @@ try {
   assert.ok(partial.events.feedback.some(([, line]) => /局部取景仍可计数/.test(line)), 'crop actually exercises partial framing');
   const insufficient = await playback('insufficient', 50);
   assert.equal(insufficient.count, 0);
-  const guide = await page.evaluate(() => fetch('/audio/zh.json').then(r => r.json()));
+  const guide = await voiceGuide(page);
   for (const key of ['body','shoulder','hip','torso','wrist','angle','ready','fast','slow','signal','retry']) {
     assert.ok(guide[key]?.[1] > .15, 'missing coach guidance ' + key);
   }
@@ -633,10 +714,12 @@ try {
       const { TrainingAudio } = await import('/sound.mjs');
       const audio = new TrainingAudio(() => {});
       await audio.unlock(language);
-      const voiced = ['51', '99', '101', '110', '160', '199', '250', '499', '500'].every((number) => {
+      let voiced = true;
+      for (const number of ['51', '99', '101', '110', '160', '199', '250', '499', '500']) {
         audio.cancelVoice(); // Independent coverage probes, not a live session.
-        return audio.announce([number], language, 'goal');
-      });
+        await audio.loadingFor([number], language);
+        voiced &&= audio.announce([number], language, 'goal') && Boolean(audio.finished);
+      }
       audio.cancelVoice();
       await audio.context.close();
       return voiced;
@@ -649,7 +732,8 @@ try {
     ]);
     const audio = new TrainingAudio(() => {});
     await audio.unlock('zh');
-    const { index: guide } = audio.packs.get('zh');
+    const offset = key => audio.clip('zh', key).timing[0];
+    await audio.loadingFor(['101', '500'], 'zh');
     const counts = new CountVoice(audio);
     const events = window.coachEvents.clips;
     const first = events.length;
@@ -688,7 +772,7 @@ try {
     await audio.context.close();
     return {
       timings, firstWasProtected, actual: events.slice(first),
-      expected: [guide['101'][0], guide['104'][0], guide['500'][0], guide.done[0]]
+      expected: [offset('101'), offset('104'), offset('500'), offset('done')]
     };
   });
   assert.equal(queued.firstWasProtected, true);
@@ -722,6 +806,7 @@ try {
   assert.match(await page.locator('#status').textContent(), /目标达成/);
   assert.ok(maximum.events.clips.includes(guide['500'][0]), '500 is spoken at the goal');
   console.log('PASS: 50–500 staged integer sliders, upper-bound workout and bilingual counting above 50');
+  await verifyCameraPause(browser, 'http://127.0.0.1:' + server.address().port);
   await verifyWorkoutRecovery(browser, 'http://127.0.0.1:' + server.address().port);
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {

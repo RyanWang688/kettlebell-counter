@@ -1,4 +1,4 @@
-import { SwingCoach } from './coach.mjs?v=coach3';
+import { SwingCoach } from './coach.mjs?v=apex1';
 import { PoseTracker } from './tracking.mjs?v=route1';
 import { startPoseEngine, bounded } from './vision.mjs';
 import { classifyLift, LiftCycle } from './quest-motion.mjs';
@@ -211,7 +211,7 @@ byId('camera').onclick = async () => {
     say('正在加载动作识别，暂未计数。准备好后会提示你开始。');
     const compatibility = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const poseEngine = await startPoseEngine({compatibility});
+    const poseEngine = await startPoseEngine({compatibility, quality: compatibility ? 'lite' : 'full'});
     if (token !== generation) { poseEngine.close(); return; }
     engine = poseEngine;
     loading = false;
@@ -227,7 +227,7 @@ byId('camera').onclick = async () => {
       NotFoundError: '未检测到相机。可点按试玩。',
       NotReadableError: '相机可能被占用。请关闭其他使用相机的应用。'
     }[error.name];
-    pauseCamera(message || (error.message === 'camera permission timed out'
+    pauseCamera(message || (error.name === 'DownloadError' ? '动作识别下载中断。请检查网络后重试。' : error.message === 'camera permission timed out'
       ? '等待授权超时。请检查相机权限后重试。'
       : video.hidden ? '无法打开相机。请重试或点按试玩。' : '无法加载动作识别。请检查网络后重试。'));
   }

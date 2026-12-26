@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs?v=route1';
-import { SwingCoach, referencePace } from './coach.mjs?v=coach3';
+import { CountVoice } from './count-voice.mjs?v=instant1';
+import { SwingCoach, referencePace } from './coach.mjs?v=apex1';
 import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=route1';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=instant1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -140,13 +140,41 @@ function phase(message, kind = '') {
   if (status.dataset.kind !== kind) status.dataset.kind = kind;
 }
 
-function renderCount() {
-  byId('count').value = coach.count;
+function renderCount(shown = coach.count) {
+  byId('count').value = shown;
   const goalLabel = byId('goalLabel');
   goalLabel.textContent = `/ ${activeGoal}`;
   goalLabel.setAttribute('aria-label', `目标 ${activeGoal} 次`);
   byId('progress').max = activeGoal;
-  byId('progress').value = coach.count;
+  byId('progress').value = shown;
+}
+
+// Camera frames arrive after the moment they show. Browsers that do not
+// report a capture time get a typical phone delay.
+const captureDelay = 40;
+
+// Speak and show a rep as the hands reach the top. The coach confirms it on
+// the way down. A rejected swing gives its number back to the next one.
+function followForecast(session, forecast, sampleTime, frameTime) {
+  if (forecast === session.forecast) return;
+  if (session.forecast) withdrawForecast(session);
+  if (!forecast) return;
+  session.forecast = forecast;
+  const wallTime = frameTime + (forecast.at - sampleTime) / (session.url ? video.playbackRate : 1);
+  countVoice.anticipate(String(forecast.count), mode.value, wallTime);
+  // A screen reader announces confirmed counts only.
+  if (reader.checked) return;
+  session.showAt = setTimeout(() => {
+    if (current === session && session.forecast === forecast) renderCount(forecast.count);
+  }, Math.max(0, wallTime - performance.now() - 16));
+}
+
+function withdrawForecast(session) {
+  clearTimeout(session.showAt);
+  if (!session.forecast) return;
+  session.forecast = null;
+  countVoice.retract();
+  renderCount();
 }
 
 function syncMusic() {
@@ -409,6 +437,8 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
   const hadSession = Boolean(current);
   if (current) {
     const session = current;
+    withdrawForecast(session);
+    releaseWakeLock(session);
     // End-of-file, manual stop and early goal must all validate coverage.
     if (session.url && session.running) {
       session.incompleteRecording ??= session.sampler.incomplete(kind === 'goal'
@@ -417,6 +447,7 @@ function stop(message, { keepFrame = false, keepVoice = false, kind = '' } = {})
         message = '录像分析不完整。请改善照明并保持肩、髋和手腕入镜。';
       }
     }
+    message += timingReport(session);
     finishSet(session,kind);
     current = null;
     clearInterval(session.watchdog);
@@ -492,14 +523,80 @@ async function playRecording(session) {
   }
 }
 
+// Keep the screen on while the phone stands out of reach. Optional: the
+// workout also runs where the browser has no wake lock or refuses it.
+async function keepAwake(session) {
+  try {
+    const lock = await navigator.wakeLock?.request('screen');
+    if (current !== session || session.suspended) void lock?.release();
+    else session.wakeLock = lock;
+  } catch {}
+}
+
+function releaseWakeLock(session) {
+  void session.wakeLock?.release().catch(() => {});
+  session.wakeLock = null;
+}
+
+function pauseCamera(session) {
+  // Leaving again while the camera reopens extends the same pause.
+  if (!session.suspended) session.pausedAt = performance.now();
+  session.suspended = true;
+  session.resuming = null;
+  withdrawForecast(session);
+  releaseWakeLock(session);
+  session.stream?.getTracks().forEach(track => track.stop());
+  session.stream = null;
+  video.srcObject = null;
+  countVoice.clear();
+  audio.cancelVoice();
+  syncMusic();
+  saveDraft(session);
+  indicator('recovering', '已暂停', 'warn');
+  phase('训练已暂停，次数已保留。');
+}
+
+async function resumeCamera(session) {
+  const attempt = session.resuming = Symbol();
+  const valid = () => current === session && session.resuming === attempt && !document.hidden;
+  phase('正在重新打开摄像头…', 'quiet');
+  try {
+    if (!await openCamera(session, valid)) return;
+  } catch (error) {
+    console.warn(error);
+    if (valid()) stop('摄像头未能重新打开，已保留本组次数。', { kind: 'error' });
+    return;
+  }
+  // Continue as a new stretch: no half swing, interval or timer time carries over.
+  coach.clearCycle();
+  session.tracker = new PoseTracker();
+  session.lastRepTime = null;
+  session.reason = null;
+  session.feedback = null;
+  session.pendingCue = null;
+  session.unseenSince = null;
+  session.rebase = true;
+  session.previousTime = undefined;
+  if (session.readyAt != null) session.readyAt += performance.now() - session.pausedAt;
+  session.lastResult = session.lastCallback = performance.now();
+  session.suspended = false;
+  session.resuming = null;
+  void keepAwake(session);
+  recoverOutput();
+  syncMusic();
+}
+
 document.addEventListener('visibilitychange', () => {
   const session = current;
   if (!session) return;
+  if (!session.url) {
+    if (document.hidden) {
+      if (session.running) pauseCamera(session);
+      else stop('页面已切到后台，摄像头已关闭。');
+    } else if (session.suspended) void resumeCamera(session);
+    return;
+  }
   if (document.hidden) {
-    if (!session.url) {
-      stop('页面已切到后台，摄像头已关闭。已保留本组次数。');
-      return;
-    }
     session.suspended = true;
     session.playAttempt = null;
     video.pause();
@@ -517,9 +614,41 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+// ?pose=gpu tries the GPU, ?pose=cpu only measures. Both add timings to the
+// summary, to compare real phones before changing the default.
+const poseTest = new URLSearchParams(location.search).get('pose');
+function timingReport(session) {
+  const times = [...session.inferenceTimes ?? []].sort((a, b) => a - b);
+  if (!poseTest || !times.length) return '';
+  const delay = audio.context?.outputLatency || audio.context?.baseLatency || 0;
+  return ` 识别 ${stage.dataset.delegate} ${Math.round(times[times.length >> 1])} 毫秒/帧，声音输出延迟 ${Math.round(delay * 1000)} 毫秒。`;
+}
+let reportEngineProgress;
 function getEngine(options) {
-  enginePromise ??= startPoseEngine(options).catch((error) => { enginePromise = null; throw error; });
+  enginePromise ??= startPoseEngine({ ...options, onProgress: value => reportEngineProgress?.(value) }).catch((error) => { enginePromise = null; throw error; });
   return enginePromise;
+}
+
+// Returns false if the request was overtaken while waiting for permission.
+async function openCamera(session, valid) {
+  const videoConstraints = { facingMode: { ideal: facing.querySelector(':checked').value }, frameRate: { ideal: 30 } };
+  if (!mobileCamera) {
+    videoConstraints.width = { ideal: 960 };
+    videoConstraints.height = { ideal: 540 };
+  }
+  const streamRequest = navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
+  const stream = await bounded(streamRequest, 20000, 'camera-permission-timeout').catch((error) => {
+    streamRequest.then((late) => late.getTracks().forEach((track) => track.stop()), () => {});
+    throw error;
+  });
+  if (!valid()) { stream.getTracks().forEach((track) => track.stop()); return false; }
+  session.stream = stream;
+  video.srcObject = stream;
+  stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
+    if (current === session && session.stream === stream) stop('摄像头已断开，请重新打开。', { kind: 'error' });
+  }, { once: true }));
+  await bounded(video.play(), 10000, 'Camera returned no playable frames');
+  return valid();
 }
 
 async function start(file) {
@@ -554,32 +683,21 @@ async function start(file) {
     } else {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('secure-context');
       phase('请允许访问摄像头。');
-      const videoConstraints = { facingMode: { ideal: facing.querySelector(':checked').value }, frameRate: { ideal: 30 } };
-      if (!directCamera) {
-        videoConstraints.width = { ideal: 960 };
-        videoConstraints.height = { ideal: 540 };
-      }
-      const streamRequest = navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false });
-      const stream = await bounded(streamRequest, 20000, 'camera-permission-timeout').catch((error) => {
-        streamRequest.then((late) => late.getTracks().forEach((track) => track.stop()), () => {});
-        throw error;
-      });
-      if (current !== session) { stream.getTracks().forEach((track) => track.stop()); return; }
-      session.stream = stream;
-      video.srcObject = stream;
-      stream.getVideoTracks().forEach((track) => track.addEventListener('ended', () => {
-        if (current === session) stop('摄像头已断开，请重新打开。', { kind: 'error' });
-      }, { once: true }));
+      if (!await openCamera(session, () => current === session)) return;
     }
 
     video.onerror = () => { if (current === session) stop('无法读取画面。录像请尝试 MP4 或 WebM。', { kind: 'error' }); };
-    const engineRequest = getEngine({ compatibility: mobileCamera, quality: mobileCamera ? 'full' : 'lite' });
+    // Lite is faster but guesses hips outside the picture and counts them.
+    const engineRequest = getEngine({ compatibility: mobileCamera, quality: 'full', gpu: poseTest === 'gpu' });
     void engineRequest.catch(() => {});
     phase('准备中…', 'quiet');
+    reportEngineProgress = value => {
+      if (current === session && !session.running) {
+        phase(value < 1 ? `正在下载动作识别 ${Math.floor(value * 100)}%` : '准备中…', 'quiet');
+      }
+    };
     indicator('loading', '准备中');
     if (!file) {
-      await bounded(video.play(), 10000, 'Camera returned no playable frames');
-      if (current !== session) return;
       stage.classList.add('active');
       source.textContent = '实时摄像头';
     }
@@ -587,6 +705,7 @@ async function start(file) {
     if (current !== session) return;
     stage.dataset.engine = engine.background ? 'worker' : 'compatibility';
     stage.dataset.model = engine.quality;
+    stage.dataset.delegate = engine.delegate;
     if (file) {
       session.playbackStarted = true;
       await playRecording(session);
@@ -594,6 +713,8 @@ async function start(file) {
     if (current !== session) return;
     stage.classList.add('active');
     session.running = true;
+    void audio.prefetch(mode.value, activeGoal);
+    void keepAwake(session);
     syncMusic();
     phase(file ? '正在分析录像' : '正在寻找身体位置。');
     indicator('body', '寻找身体');
@@ -665,6 +786,7 @@ async function start(file) {
             return;
           }
           session.lastResult = performance.now();
+          if (poseTest) (session.inferenceTimes ??= []).push(session.lastResult - inferenceStarted);
           if (session.stream && engine.background && !session.recovered) {
             if (landmarks?.length) session.emptyFramesSince = null;
             else {
@@ -675,7 +797,12 @@ async function start(file) {
             }
           }
           // On phones the live video clock can stall while decoded frames keep arriving.
-          const sampleTime = directCamera ? now - session.startedAt : mediaTime * 1000;
+          if (session.rebase) {
+            // A reopened camera starts its clock again.
+            session.rebase = false;
+            session.mediaShift = (session.sampleTime ?? 0) + 5000 - mediaTime * 1000;
+          }
+          const sampleTime = directCamera ? now - session.startedAt : mediaTime * 1000 + (session.mediaShift ?? 0);
           session.sampleTime = sampleTime;
           const result = session.tracker.sample(restoreLandmarks(landmarks, frameInput.viewport), video.videoWidth, video.videoHeight, sampleTime);
           if (file) {
@@ -688,6 +815,12 @@ async function start(file) {
           drawPose(result.pose);
           describeTracking(session, result.reason, sampleTime);
           const outcome = coach.update(result.incomplete ? null : result.pose, sampleTime);
+          if (outcome?.type === 'rep') {
+            clearTimeout(session.showAt);
+            session.forecast = null;
+          }
+          const frameTime = file ? now : info?.captureTime ?? now - captureDelay;
+          followForecast(session, coach.forecast, sampleTime, frameTime);
           if (outcome) showOutcome(session, outcome, sampleTime);
           else if (session.feedback?.until >= sampleTime) phase(session.feedback.message, session.feedback.kind);
           if (current !== session) return;
@@ -714,6 +847,7 @@ async function start(file) {
             stage.dataset.engine = 'compatibility';
             stage.dataset.model = engine.quality;
             coach.clearCycle();
+            withdrawForecast(session);
             session.tracker = new PoseTracker();
             session.lastCallback = performance.now();
             session.lastResult = session.lastCallback;
@@ -746,6 +880,7 @@ async function start(file) {
     };
     const cause = error.message === 'camera-permission-timeout' ? '等待摄像头授权超时。请检查浏览器的摄像头权限后重试。'
       : error.message === 'secure-context' ? '摄像头需要通过 HTTPS 或 localhost 打开。'
+      : error.name === 'DownloadError' ? '动作识别下载中断，请检查网络后重试。'
       : failures[error.name] ?? (stage.classList.contains('active') ? '无法开始计数，请刷新后重试。' : '无法启动训练，请检查摄像头或录像格式后重试。');
     stop(cause, { kind: 'error' });
   }
@@ -801,7 +936,7 @@ goalStage.onchange = () => {
     group.hidden = group.dataset.stage !== selected;
     if (group.hidden) continue;
     const levels = group.querySelectorAll('[data-goal]');
-    const min = levels[0].dataset.goal;
+    const { min } = group.dataset;
     const max = levels[levels.length - 1].dataset.goal;
     target.min = targetRange.min = byId('targetMin').textContent = min;
     target.max = targetRange.max = byId('targetMax').textContent = max;
@@ -922,7 +1057,8 @@ window.addEventListener('storage', event => {
 
 function secondsFor(session) {
   if (!session.running) return 0;
-  const value = session.url ? video.currentTime : session.readyAt == null ? 0 : (performance.now()-session.readyAt)/1000;
+  const now = session.suspended && session.pausedAt ? session.pausedAt : performance.now();
+  const value = session.url ? video.currentTime : session.readyAt == null ? 0 : (now-session.readyAt)/1000;
   return Number.isFinite(value) ? Math.max(0,value) : 0;
 }
 
@@ -932,11 +1068,11 @@ function clockText(seconds) {
 }
 
 // Never merge against a snapshot from when this tab was opened.
-async function updateHistory(item) {
+async function updateHistory(item, replacedAt) {
   function write() {
     readSessions();
     if (!stored && item) return false;
-    const next = item ? [item,...sessions].slice(0,30) : [];
+    const next = item ? [item,...sessions.filter(saved => saved.at !== replacedAt)].slice(0,30) : [];
     if (item) localStorage.setItem(historyKey,JSON.stringify(next));
     else localStorage.removeItem(historyKey);
     sessions = next;
@@ -973,10 +1109,24 @@ function displayResult(item,kind) {
   byId('again').textContent = previousFile ? '选择下一段录像' : kind==='error' ? '重新尝试' : '再练一组';
 }
 
-function finishSet(session,kind) {
-  clearInterval(session.clock);
-  previousFile = Boolean(session.url);
-  const item = {at:Date.now(),count:coach.count,target:activeGoal,seconds:secondsFor(session),file:previousFile};
+// A phone may discard a hidden page without any event. Keep the paused set.
+const draftKey = 'swing-draft-v1';
+function saveDraft(session) {
+  if (practice.checked || !coach.count) return;
+  session.draftAt ??= Date.now();
+  try { localStorage.setItem(draftKey, JSON.stringify({ ...summarize(session), at: session.draftAt })); } catch {}
+}
+
+function recoverDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey));
+    localStorage.removeItem(draftKey);
+    if (Number.isInteger(draft?.count) && draft.count > 0) void updateHistory(draft, draft.at);
+  } catch {}
+}
+
+function summarize(session) {
+  const item = {at:Date.now(),count:coach.count,target:activeGoal,seconds:secondsFor(session),file:Boolean(session.url)};
   // Use time between valid reps. Exclude setup time and breaks of four seconds or more.
   const times = session.intervals;
   if (times.length) {
@@ -986,6 +1136,13 @@ function finishSet(session,kind) {
     item.paces = [];
     for(let i=0;i<times.length;i+=stride) item.paces.push(meanPace(times.slice(i,i+stride)));
   }
+  return item;
+}
+
+function finishSet(session,kind) {
+  clearInterval(session.clock);
+  previousFile = Boolean(session.url);
+  const item = summarize(session);
   displayResult(item,kind);
   const title = byId('resultTitle');
   const notice = byId('saveNotice');
@@ -1000,7 +1157,10 @@ function finishSet(session,kind) {
   else if (practice.checked) notice.textContent = '试练不计入训练记录。';
   else if (session.running && item.count > 0) {
     notice.textContent = '正在保存…';
-    updateHistory(item).then(ok => {
+    updateHistory(item, session.draftAt).then(ok => {
+      if (ok && session.draftAt) {
+        try { localStorage.removeItem(draftKey); } catch {}
+      }
       if (lastResult !== item) return;
       notice.textContent = ok ? '已保存到本机训练记录。' : '保存失败，请检查浏览器存储权限。';
     });
@@ -1046,3 +1206,4 @@ byId('confirmClear').onclick = async () => {
   if (!cleared) byId('storageHint').textContent = '清空失败，请检查浏览器存储权限后重试。';
   byId('closeLog').focus();
 };
+recoverDraft();

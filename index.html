@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0e">
 <title>壶铃摆动计数器</title>
-<link rel="stylesheet" href="./app.css?v=route1">
+<link rel="stylesheet" href="./app.css?v=instant1">
 </head>
 <body>
 <main id="setup" class="setup" aria-labelledby="setupTitle">
@@ -36,21 +36,23 @@
         </div>
         <div class="stepper">
           <button id="decrease" type="button" aria-label="减少目标次数">−</button>
-          <div class="stepper-value"><input id="target" type="number" min="50" max="200" step="1" value="50" inputmode="numeric" required><span aria-hidden="true">次</span></div>
+          <div class="stepper-value"><input id="target" type="number" min="5" max="200" step="1" value="50" inputmode="numeric" required><span aria-hidden="true">次</span></div>
           <button id="increase" type="button" aria-label="增加目标次数">＋</button>
         </div>
         <div class="goal-range">
-          <span id="targetMin" aria-hidden="true">50</span>
-          <input id="targetRange" type="range" min="50" max="200" step="1" value="50" aria-label="滑动选择目标次数">
+          <span id="targetMin" aria-hidden="true">5</span>
+          <input id="targetRange" type="range" min="5" max="200" step="1" value="50" aria-label="滑动选择目标次数">
           <span id="targetMax" aria-hidden="true">200</span>
         </div>
-        <div class="goal-presets" data-stage="beginner" role="group" aria-label="新手快捷目标">
-          <button type="button" data-goal="50" aria-pressed="true">50 次</button>
-          <button type="button" data-goal="100" aria-pressed="false">100 次</button>
-          <button type="button" data-goal="150" aria-pressed="false">150 次</button>
-          <button type="button" data-goal="200" aria-pressed="false">200 次</button>
+        <div class="goal-presets" data-stage="beginner" data-min="5" role="group" aria-label="新手快捷目标">
+          <button type="button" data-goal="10" aria-label="10 次" aria-pressed="false">10</button>
+          <button type="button" data-goal="20" aria-label="20 次" aria-pressed="false">20</button>
+          <button type="button" data-goal="50" aria-label="50 次" aria-pressed="true">50</button>
+          <button type="button" data-goal="100" aria-label="100 次" aria-pressed="false">100</button>
+          <button type="button" data-goal="150" aria-label="150 次" aria-pressed="false">150</button>
+          <button type="button" data-goal="200" aria-label="200 次" aria-pressed="false">200</button>
         </div>
-        <div class="goal-presets" data-stage="advanced" role="group" aria-label="进阶快捷目标" hidden>
+        <div class="goal-presets" data-stage="advanced" data-min="200" role="group" aria-label="进阶快捷目标" hidden>
           <button type="button" data-goal="200" aria-pressed="false">200 次</button>
           <button type="button" data-goal="300" aria-pressed="false">300 次</button>
           <button type="button" data-goal="400" aria-pressed="false">400 次</button>
@@ -151,6 +153,6 @@
 <button id="clearLog" class="ghost">清空记录</button>
 <div id="clearConfirm" hidden><p>清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
 </dialog>
-<script type="module" src="./app.mjs?v=route1"></script>
+<script type="module" src="./app.mjs?v=instant1"></script>
 </body>
 </html>

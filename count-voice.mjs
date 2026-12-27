@@ -1,5 +1,13 @@
-// Finish the active count, interrupt plain advice, and keep only the latest unspoken rep.
+// Whatever is being said is finished first. Reps made meanwhile are not read
+// out afterwards: counting resumes with the rep the user is really on.
 // A goal owns the next slot, even while the pack is still decoding.
+
+// A number that had to wait this long (seconds) behind other speech is over, so
+// the next rep speaks instead. If none follows, the user has paused and hears
+// where they stand. A slow phone's late numbers did not wait and are still said.
+const stale = .3;
+const paused = 1.8;
+
 export class CountVoice {
   constructor(audio) {
     this.audio = audio;
@@ -22,6 +30,7 @@ export class CountVoice {
     } else {
       this.pending = latest || null;
     }
+    clearTimeout(this.holding);
     this.reward = null;
     this.active = null;
     this.waiting = null;
@@ -84,6 +93,11 @@ export class CountVoice {
     const interrupted = context && context.state !== 'running';
     const request = { keys, language, kind, onStart, queuedAt: context?.currentTime,
       requestedAt: performance.now(), interrupted };
+    // Its forecast is still waiting to be spoken: the rep was then, not now.
+    if (!interrupted && this.pending?.forecast && this.pending.keys[0] === keys[0]) {
+      const { queuedAt, requestedAt, wallTime, waited } = this.pending;
+      Object.assign(request, { queuedAt, requestedAt, wallTime, waited });
+    }
     if (interrupted) {
       this.reward = null;
       this.pending = request;
@@ -100,28 +114,35 @@ export class CountVoice {
   }
 
   flush() {
+    clearTimeout(this.holding);
     const next = this.reward || this.pending;
     if (!next || this.waiting || this.audio.context?.state !== 'running') return;
     const { language, kind, onStart, queuedAt } = next;
-    // A delayed count takes precedence over optional encouragement. Do not
-    // cascade a long 50/100 reward into a late last-rep reminder.
-    // AudioContext.currentTime freezes when Bluetooth or the OS suspends output.
+    // Seconds since the rep. AudioContext.currentTime freezes when Bluetooth or the OS suspends output.
+    const ahead = next.wallTime ? (next.wallTime - next.requestedAt) / 1000 : 0;
     const age = Math.max(this.audio.context.currentTime - queuedAt,
-      (performance.now() - next.requestedAt) / 1000);
-    const late = !next.lead && (age > .25 || next.interrupted);
-    const keys = late && kind === 'count' && ['final','halfway','eggSteady','eggFirst'].includes(next.keys[1])
-      ? next.keys.slice(0, 1) : next.keys;
+      (performance.now() - next.requestedAt) / 1000) - ahead;
+    const late = !next.lead && (age > stale || next.interrupted);
+    let { keys } = next;
+    // Do not cascade a long phrase into a late reminder.
+    if (late && kind === 'count' && ['final','eggSteady','eggFirst'].includes(keys[1])) keys = keys.slice(0, 1);
+    // The praise still holds after another rep, but its number does not.
+    if (next === this.reward && this.pending && !next.lead && keys.length > 1) keys = keys.slice(1);
     const loading = !next.unavailable && this.audio.loadingFor(keys, language);
-    if (!loading) this.audio.yieldCue();
     const barrier = loading || this.audio.finished;
     if (barrier) {
       this.waiting = barrier;
       barrier.then(available => {
         if (this.waiting !== barrier) return;
         this.waiting = null;
+        if (!loading && this.pending) this.pending.waited = true;
         if (available === false && (this.reward || this.pending)) (this.reward || this.pending).unavailable = true;
         this.flush();
       });
+      return;
+    }
+    if (kind === 'count' && next.waited && !next.lead && !next.interrupted && age > stale && age < paused) {
+      this.holding = setTimeout(() => this.flush(), (paused - age) * 1000 + 20);
       return;
     }
     // Drop old, interrupted reps after one reference swing. Completion
@@ -145,6 +166,7 @@ export class CountVoice {
   }
 
   clear() {
+    clearTimeout(this.holding);
     this.spoken = null;
     this.active = null;
     this.reward = null;

@@ -75,22 +75,6 @@ const loopSeconds = 24;
 // Music level under speech.
 const duck = .28;
 
-// Complete clauses from the reviewed zh 0c8897c9 / en 94523228 packs.
-// [relative offset, seconds, gain] normalized to the count loudness.
-const shortCues = {
-  zh: {
-    eggFirst: [0,.71,.7577], eggSteady: [1.13,.64,1.1233],
-    halfway: [0,.72,.879], final: [0,.79,1.2359],
-    fifty: [0,.64,.8521], hundred: [0,.71,.8511],
-    fast: [0,.74,1.0641], slow: [0,.84,.7898]
-  },
-  en: {
-    eggFirst: [0,.71,.8913], eggSteady: [0,.74,.9649],
-    halfway: [0,.61,.875], final: [0,.63,.7612],
-    fast: [0,.71,.9089], slow: [0,.81,.8841]
-  }
-};
-
 function cutLoop(context, decoded) {
   const rate = decoded.sampleRate;
   const length = Math.round(loopSeconds * rate);
@@ -366,20 +350,6 @@ export class TrainingAudio {
     } else this.stopLoop();
   }
 
-  // Advice gives way to a counted rep. The status line still shows it.
-  yieldCue() {
-    if (!this.finished || this.voiceKind !== 'cue') return;
-    const now = this.context.currentTime;
-    this.cueGain.gain.setValueAtTime(1, now);
-    this.cueGain.gain.linearRampToValueAtTime(0, now + .03);
-    for (const source of this.playing) source.stop(now + .03);
-    this.playing.clear();
-    this.music.gain.cancelScheduledValues(now);
-    this.voiceUntil = now + .03;
-    this.voiceKind = null;
-    this.finishVoice();
-  }
-
   finishVoice() {
     this.finished = null;
     this.resolveFinished?.();
@@ -464,20 +434,6 @@ export class TrainingAudio {
       return true;
     }
 
-    // Keep the goal intact. Mid-set, fit encouragement between reps. At
-    // 45 spm allow at most ~300 ms of spill into the following count.
-    const key = spoken ? keys[0] : keys[1];
-    const short = shortCues[language]?.[key];
-    if (short && (spoken || clips[0].numeric) && kind !== 'goal') {
-      const cue = clips.pop();
-      const [offset, duration, gain] = short;
-      const lead = clips.reduce((total, clip) => total + clip.timing[1] + clip.gap, spoken || .02);
-      if (lead + duration <= 1.56 || key === 'fast' || key === 'slow') {
-        clips.push({ ...cue, timing: [cue.timing[0] + offset, duration], gain });
-      }
-    }
-    // The number already used the time that this extra phrase needs.
-    if (!clips.length) return false;
     const played = this.playClips(clips, kind, at, append);
     if (clips[0].numeric && kind !== 'preview') this.advance(language, Number(keys[0]));
     return played;
@@ -497,20 +453,10 @@ export class TrainingAudio {
       this.voiceStart = time;
       this.numberEnd = Infinity;
     }
-    let output = context.destination;
-    if (kind === 'cue') {
-      output = this.cueGain = context.createGain();
-      output.connect(context.destination);
-    }
-    for (const { buffer, timing: [offset, duration], gap, numeric, gain } of clips) {
+    for (const { buffer, timing: [offset, duration], gap, numeric } of clips) {
       const source = context.createBufferSource();
       source.buffer = buffer;
-      if (gain) {
-        const level = context.createGain();
-        level.gain.value = gain;
-        source.connect(level);
-        level.connect(output);
-      } else source.connect(output);
+      source.connect(context.destination);
       this.playing.add(source);
       source.onended = () => {
         if (this.playing.delete(source) && !this.playing.size) this.finishVoice();

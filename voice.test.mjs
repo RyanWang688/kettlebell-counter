@@ -97,24 +97,22 @@ test('late ended events protect the full number and phrase, then use the latest 
   assert.ok(sources.every(s => !s.stopped));
 });
 
-test('a count fades out plain advice at once, and a goal still completes', async () => {
+test('advice is finished before a count, and a goal still completes', async () => {
   const {audio, counts, sources, finish, keys} = createVoiceHarness();
   audio.announce(['torso'], 'zh');
   audio.context.currentTime = .4;
   counts.announce(['498'], 'zh');
-  assert.deepEqual(keys(), ['torso', '498']);
-  assert.ok(sources[0].stopped);
-  assert.ok(sources[1].startAt - .4 < .05, 'four seconds of advice must not delay the count');
+  assert.deepEqual(keys(), ['torso']);
   counts.announce(['499', 'final'], 'zh');
   counts.announce(['500', 'done'], 'zh', 'goal');
   counts.announce(['499'], 'zh');
-  assert.deepEqual(keys(), ['torso', '498']);
-  await finish(1);
-  assert.deepEqual(keys(), ['torso', '498', '500', 'done']);
+  assert.deepEqual(keys(), ['torso']);
+  await finish(0);
+  assert.deepEqual(keys(), ['torso', '500', 'done']);
   assert.equal(audio.announce(['ready'], 'zh'), false);
+  await finish(1);
   await finish(2);
-  await finish(3);
-  assert.ok(sources.slice(1).every(s => !s.stopped));
+  assert.ok(sources.every(s => !s.stopped));
   assert.equal(audio.finished, null);
 });
 
@@ -166,8 +164,8 @@ test('reset discards waiting work and stale events cannot release a new count', 
   counts.clear();
   audio.cancelVoice();
   counts.announce(['1'], 'zh');
-  counts.announce(['2'], 'zh');
   await finish(0);
+  counts.announce(['2'], 'zh');
   assert.deepEqual(keys(), ['15', '1']);
   assert.equal(sources[0].stopped, true);
   await finish(1);
@@ -189,18 +187,19 @@ test('a fast start retains the latest count while the speech pack decodes', asyn
   assert.deepEqual(keys(), ['2']);
 });
 
-test('50 and 100 survive fast reps and still coalesce stale numbers', async () => {
+test('50 and 100 praise survives fast reps without naming an old number', async () => {
   for (const [count, reward] of [[50,'fifty'],[100,'hundred']]) {
-    const {counts, sources, finish, keys} = createVoiceHarness();
+    const {audio, counts, sources, finish, keys} = createVoiceHarness();
     counts.announce([String(count-1)], 'zh');
     counts.announce([String(count),reward], 'zh', 'milestone');
     counts.announce([String(count+1)], 'zh');
     counts.announce([String(count+2)], 'zh');
     await finish(0);
+    assert.deepEqual(keys(),[String(count-1),reward]);
+    audio.context.currentTime = sources[1].end - .2;
+    counts.announce([String(count+3)], 'zh');
     await finish(1);
-    assert.deepEqual(keys(),[String(count-1),String(count),reward]);
-    await finish(2);
-    assert.equal(keys().at(-1),String(count+2));
+    assert.equal(keys().at(-1),String(count+3));
     assert.ok(sources.every(s=>!s.stopped));
   }
 });
@@ -236,49 +235,110 @@ test('both languages deliver 1–500 without dropping reps at 35, 40 and 45 spm'
   }
 });
 
-// Ideal uninterrupted sets. The first cadence sample is on rep 4, making
-// the third consecutive steady sample rep 6. No tracking or form warnings.
-test('encouragement, rewards and target completion leave every number audible', async () => {
-  const goals = [5, 10, 13, 14, 15, 50, 51, 52, 98, 100, 101, 102, 103, 104,
-                 198, 200, 201, 202, 203, 204, 300, 400, 500];
+// Whole sets as the app runs them: a forecast before each top, confirmation
+// after it. Every phrase is heard in full and every number is the current rep.
+test('phrases are never cut, and counting resumes with the real rep', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const realNow = performance.now;
+  t.after(() => { performance.now = realNow; });
   for (const language of ['zh', 'en']) {
-    for (const spm of [35, 40, 45]) {
-      for (const goal of goals) {
-        const {audio, counts, sources, finish} = createVoiceHarness(language);
-        let finished = 0;
-        const spoken = [];
-        for (let n = 1; n <= goal; n++) {
-          const time = (n - 1) * 60 / spm;
-          while (finished < sources.length && sources[finished].end <= time) {
-            await finish(finished++);
+    for (const spm of [30, 35, 40, 45]) {
+      for (const goal of [5, 14, 15, 20, 50, 60, 100, 110, 200, 400]) {
+        const id = [language, spm, goal].join('/');
+        const {audio, counts, sources} = createVoiceHarness(language);
+        const index = audio.packs.get(language).index;
+        const reps = 60 / spm;
+        const top = n => n * reps;
+        let now = 0, finished = 0;
+        performance.now = () => now * 1000;
+        const advance = async time => {
+          while (now < time) {
+            const next = sources[finished];
+            const step = Math.min(time, next ? Math.max(now, next.end) : time, now + .05);
+            const passed = step - now;
+            now = audio.context.currentTime = step;
+            t.mock.timers.tick(Math.round(passed * 1000));
+            if (next && next.end <= now) { finished++; next.onended(); await Promise.resolve(); await Promise.resolve(); }
           }
-          audio.context.currentTime = time;
+        };
+        const phrases = [];
+        const starts = [];
+        for (let n = 1; n <= goal; n++) {
+          await advance(top(n) - .27);
+          let before = sources.length;
+          counts.anticipate(String(n), language, top(n) * 1000);
+          await advance(top(n) + .22);
           const reward = n === 50 ? 'fifty' : n === 100 ? 'hundred' : null;
-          const keys = [String(n)];
-          if (reward && language === 'zh') keys.push(reward);
-          else if (n === goal) keys.push('done');
-          else if (reward) keys.push('eggSteady');
-          else if (n === goal - 1) keys.push('final');
-          else if (n === 1) keys.push('eggFirst');
-          else if (n === Math.ceil(goal / 2)) {
-            if (allowHalfway(goal, n)) keys.push('halfway');
-          } else if (n === 6) keys.push('eggSteady');
-          const firstClip = sources.length;
-          counts.announce(keys, language, n === goal ? 'goal' : reward ? 'milestone' : 'count',
-            () => {
-              const first = sources[firstClip];
-              assert.ok(first && first.startAt - time < .36, language + '/' + goal + '/' + spm + '/' + n);
-              spoken.push(n);
-            });
+          const phrase = n === goal ? (language === 'zh' && reward) || 'done'
+            : reward ? (language === 'zh' ? reward : 'eggSteady')
+            : n === goal - 1 ? 'final' : n === 1 ? 'eggFirst'
+            : n === Math.ceil(goal / 2) && allowHalfway(goal, n) ? 'halfway' : n === 6 ? 'eggSteady' : null;
+          counts.announce(phrase ? [String(n), phrase] : [String(n)], language,
+            n === goal ? 'goal' : reward || phrase === 'halfway' ? 'milestone' : 'count');
+          // Advice on form is given now and then, as the camera sees a fault.
+          if (n % 17 === 9 && !audio.finished && !counts.pending && !counts.reward) audio.announce(['low'], language);
+          if (['done', 'fifty', 'hundred', 'halfway'].includes(phrase)) phrases.push(phrase);
         }
-        while (finished < sources.length) await finish(finished++);
-        const id = language + '/' + spm + '/' + goal;
-        assert.deepEqual(spoken, Array.from({length: goal}, (_, i) => i + 1), id);
-        const end = language === 'zh' && goal === 50 ? 'fifty'
-          : language === 'zh' && goal === 100 ? 'hundred' : 'done';
-        assert.equal(sources.at(-1).key, end, id);
+        await advance(top(goal) + 8);
+        assert.ok(sources.every(source => !source.stopped), id + ' nothing is cut');
+        for (const source of sources) assert.ok(Math.abs(source.end - source.startAt - index[source.key][1]) < 1e-9, id + ' whole clip');
+        // English numbers are said in parts; joined clips are .012 s apart.
+        const numbers = [];
+        for (const source of sources) {
+          if (!/^\d+$/.test(source.key)) { numbers.push(null); continue; }
+          const last = numbers.at(-1);
+          if (last && source.startAt - last.end < .02) { last.value += Number(source.key); last.end = source.end; }
+          else numbers.push({ value: Number(source.key), at: source.startAt, end: source.end });
+        }
+        const said = numbers.filter(Boolean);
+        for (const { value, at } of said) {
+          assert.ok(at - top(value) < (value === goal ? 3 : .4) && at - top(value) > -.3, id + ' ' + value + ' is the rep being done: ' + (at - top(value)));
+        }
+        assert.deepEqual(said.map(x => x.value), [...new Set(said.map(x => x.value))].sort((x, y) => x - y), id);
+        assert.equal(said.at(-1).value, goal, id);
+        // Only reps made during a phrase go unspoken.
+        const missed = goal - said.length;
+        const spokenPhrases = sources.filter(source => !/^\d+$/.test(source.key)).length;
+        assert.ok(missed <= spokenPhrases * 2, id + ' missed ' + missed + ' for ' + spokenPhrases + ' phrases');
+        const all = sources.map(source => source.key);
+        for (const phrase of phrases) assert.ok(all.includes(phrase), id + ' ' + phrase);
         assert.equal(audio.finished, null, id);
       }
+    }
+  }
+});
+
+test('200, halfway, then the rep the user is really on', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const realNow = performance.now;
+  t.after(() => { performance.now = realNow; });
+  let clock = 0;
+  performance.now = () => clock * 1000;
+  for (const resting of [false, true]) {
+    clock = 0;
+    const {audio, counts, sources, finish, keys} = createVoiceHarness();
+    const at = time => { const passed = time - clock; clock = audio.context.currentTime = time; t.mock.timers.tick(Math.round(passed * 1000)); };
+    counts.anticipate('200', 'zh', 0);
+    at(.22);
+    counts.announce(['200', 'halfway'], 'zh', 'milestone');
+    const [number, phrase] = sources;
+    at(number.end);
+    await finish(0);
+    at(1.23);
+    counts.anticipate('201', 'zh', 1500);
+    at(1.72);
+    counts.announce(['201'], 'zh');
+    at(phrase.end);
+    await finish(1);
+    assert.deepEqual(keys(), ['200', 'halfway'], '201 is over, so it is not read out late');
+    if (resting) {
+      at(3.4);
+      assert.deepEqual(keys(), ['200', 'halfway', '201'], 'after a pause the last count is confirmed');
+    } else {
+      at(2.73);
+      counts.anticipate('202', 'zh', 3000);
+      assert.deepEqual(keys(), ['200', 'halfway', '202']);
+      assert.ok(Math.abs(sources[2].startAt - 3) < .05, 'on its beat');
     }
   }
 });
@@ -478,4 +538,11 @@ test('each music file is requested by the version of its contents', () => {
     const version = createHash('sha256').update(file).digest('hex').slice(0, 8);
     assert.ok(player.includes(`${track}: '${version}'`), track);
   }
+});
+
+test('a slow phone still hears every number, however late it is recognised', () => {
+  const {counts, keys} = createVoiceHarness();
+  counts.anticipate('8', 'zh', performance.now() - 450);
+  counts.announce(['8'], 'zh');
+  assert.deepEqual(keys(), ['8']);
 });

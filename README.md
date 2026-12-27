@@ -12,6 +12,10 @@ repeats it if it was already heard.
 Add `?pose=gpu` or `?pose=cpu` to the address to compare recognition speed on a
 phone. The summary then shows milliseconds per frame and the output delay.
 
+Praise, reminders and advice are always finished. Reps made meanwhile are not
+read out afterwards: the voice resumes on the beat with the rep the user is
+really on. After a pause it says the last count.
+
 ## Training music
 
 Three original loops: power (力量), drive (冲刺) and focus (专注). They are

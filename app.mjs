@@ -1,8 +1,8 @@
-import { CountVoice } from './count-voice.mjs?v=instant1';
+import { CountVoice } from './count-voice.mjs?v=phrase1';
 import { SwingCoach, referencePace } from './coach.mjs?v=apex1';
 import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=music1';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=phrase1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');
@@ -197,7 +197,8 @@ function cueDue(session, key, time) {
 }
 
 function speakCue(session, key, time) {
-  if (!cueDue(session, key, time) || !audio.announce([key], mode.value)) return false;
+  // Advice is never cut short, so a count that is already waiting goes first.
+  if (countVoice.pending || countVoice.reward || !cueDue(session, key, time) || !audio.announce([key], mode.value)) return false;
   session.spokenCue = { key, at: time };
   return true;
 }
@@ -284,7 +285,7 @@ function showOutcome(session, result, sampleTime) {
   else if (milestone === 'halfway' && allowHalfway(activeGoal, count)) keys.push('halfway');
   else if (milestone === 'first') keys.push('eggFirst');
   else if (milestone === 'steady') keys.push('eggSteady');
-  countVoice.announce(keys, mode.value);
+  countVoice.announce(keys, mode.value, keys[1] === 'halfway' ? 'milestone' : 'count');
   session.feedback = { message: '已计数。', kind: 'quiet', until: sampleTime + 500 };
   phase('已计数。', 'quiet');
 }

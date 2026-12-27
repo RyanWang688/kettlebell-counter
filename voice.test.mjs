@@ -328,15 +328,19 @@ test('200, halfway, then the rep the user is really on', async t => {
     counts.anticipate('201', 'zh', 1500);
     at(1.72);
     counts.announce(['201'], 'zh');
-    at(phrase.end);
-    await finish(1);
-    assert.deepEqual(keys(), ['200', 'halfway'], '201 is over, so it is not read out late');
+    assert.ok(phrase.end > 2.73 && phrase.end < 3, 'the phrase runs into the forecast of 202');
     if (resting) {
+      at(phrase.end);
+      await finish(1);
+      assert.deepEqual(keys(), ['200', 'halfway'], '201 is over, so it is not read out late');
       at(3.4);
       assert.deepEqual(keys(), ['200', 'halfway', '201'], 'after a pause the last count is confirmed');
     } else {
       at(2.73);
       counts.anticipate('202', 'zh', 3000);
+      assert.deepEqual(keys(), ['200', 'halfway'], 'the phrase is finished first');
+      at(phrase.end);
+      await finish(1);
       assert.deepEqual(keys(), ['200', 'halfway', '202']);
       assert.ok(Math.abs(sources[2].startAt - 3) < .05, 'on its beat');
     }

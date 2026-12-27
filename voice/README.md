@@ -49,6 +49,22 @@ when they are also the target or halfway mark. A milestone waits for the
 current phrase to finish and takes precedence over ordinary pending counts.
 A final goal supersedes any reward that has not yet started.
 
+## Expressive phrases
+
+The coaching phrases are acted, not read: praise is thrilled, the last rep is a
+push, corrections are warm and a too fast pace is a concerned warning.
+
+1. render_phrases.py renders 12 takes per phrase with the same model and
+   speaker as the counts. The workflow "Render Mandarin coach voice" runs it on
+   free CPU runners and rates every take with score_phrases.py: emotion from
+   emotion2vec+ and voice-print similarity to the shipped counts.
+2. choose_phrases.py TAKES ASR_MODEL keeps takes that a speech recogniser hears
+   word for word, that still sound like Serena and that fit between reps. The
+   most lively one wins: pitch movement, lift and the intended feeling. A flat
+   reading can be classified as happy, so the emotion label alone is not used.
+3. The winners are in voice/phrases.flac, listed in voice/phrases.json. Phrases
+   that are not listed there keep their earlier reading.
+
 ## Release pack
 
 `audio/zh.mp3` is built from the audio directory of f374a52 in a single

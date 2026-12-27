@@ -1,0 +1,200 @@
+{
+ "eggFirst": {
+  "take": "eggFirst-0-95-11",
+  "text": "第一下，稳稳开场！",
+  "feeling": "delight",
+  "span": [
+   0,
+   32324
+  ]
+ },
+ "eggSteady": {
+  "take": "eggSteady-1-70-23",
+  "text": "节奏连上啦，稳稳的！",
+  "feeling": "delight",
+  "span": [
+   32324,
+   40760
+  ]
+ },
+ "halfway": {
+  "take": "halfway-1-70-23",
+  "text": "已经过半了，稳住节奏！",
+  "feeling": "push",
+  "span": [
+   73084,
+   53649
+  ]
+ },
+ "final": {
+  "take": "final-0-95-47",
+  "text": "最后一次，加油！",
+  "feeling": "push",
+  "span": [
+   126733,
+   34899
+  ]
+ },
+ "done": {
+  "take": "done-0-95-23",
+  "text": "完成啦，干得漂亮！",
+  "feeling": "triumph",
+  "span": [
+   161632,
+   46442
+  ]
+ },
+ "fifty": {
+  "take": "fifty-0-95-11",
+  "text": "好样的，真有毅力！",
+  "feeling": "triumph",
+  "span": [
+   208074,
+   40341
+  ]
+ },
+ "hundred": {
+  "take": "hundred-1-70-47",
+  "text": "太棒了，真了不起！",
+  "feeling": "triumph",
+  "span": [
+   248415,
+   46504
+  ]
+ },
+ "ready": {
+  "take": "ready-1-70-11",
+  "text": "看清了，继续吧！",
+  "feeling": "delight",
+  "span": [
+   294919,
+   34507
+  ]
+ },
+ "low": {
+  "take": "low-1-70-47",
+  "text": "前摆高度偏低，双手摆到胸前。",
+  "feeling": "care",
+  "span": [
+   329426,
+   71488
+  ]
+ },
+ "overhead": {
+  "take": "overhead-1-70-47",
+  "text": "摆动有点高，到胸口就好。",
+  "feeling": "care",
+  "span": [
+   400914,
+   44320
+  ]
+ },
+ "finish": {
+  "take": "finish-1-95-23",
+  "text": "前摆时把身体站直。",
+  "feeling": "care",
+  "span": [
+   445234,
+   44232
+  ]
+ },
+ "slow": {
+  "take": "slow-1-70-23",
+  "text": "节奏偏慢，让摆动连贯些。",
+  "feeling": "care",
+  "span": [
+   489466,
+   58016
+  ]
+ },
+ "fast": {
+  "take": "fast-1-70-23",
+  "text": "节奏太快，控制下放。",
+  "feeling": "alert",
+  "span": [
+   547482,
+   44563
+  ]
+ },
+ "body": {
+  "take": "body-1-95-23",
+  "text": "来，侧身站到画面中央。",
+  "feeling": "care",
+  "span": [
+   592045,
+   60736
+  ]
+ },
+ "shoulder": {
+  "take": "shoulder-0-70-23",
+  "text": "请露出一侧肩膀。",
+  "feeling": "care",
+  "span": [
+   652781,
+   33021
+  ]
+ },
+ "hip": {
+  "take": "hip-1-95-11",
+  "text": "镜头往下一点，让我看清你的髋关节。",
+  "feeling": "care",
+  "span": [
+   685802,
+   71363
+  ]
+ },
+ "torso": {
+  "take": "torso-1-70-23",
+  "text": "侧过身，让肩膀和髋关节都入镜。",
+  "feeling": "care",
+  "span": [
+   757165,
+   77062
+  ]
+ },
+ "distance": {
+  "take": "distance-1-70-11",
+  "text": "请向镜头靠近一点。",
+  "feeling": "care",
+  "span": [
+   834227,
+   38845
+  ]
+ },
+ "wrist": {
+  "take": "wrist-1-70-11",
+  "text": "摆动时，手腕要留在画面里。",
+  "feeling": "care",
+  "span": [
+   873072,
+   59461
+  ]
+ },
+ "limited": {
+  "take": "limited-1-70-47",
+  "text": "肩膀、髋关节和手腕，都要留在画面里。",
+  "feeling": "care",
+  "span": [
+   932533,
+   79168
+  ]
+ },
+ "signal": {
+  "take": "signal-1-70-47",
+  "text": "画面暂未更新，正在恢复识别。",
+  "feeling": "care",
+  "span": [
+   1011701,
+   63192
+  ]
+ },
+ "retry": {
+  "take": "retry-1-70-23",
+  "text": "先停一下，检查设备后再试一次。",
+  "feeling": "alert",
+  "span": [
+   1074893,
+   63680
+  ]
+ }
+}

@@ -5,7 +5,7 @@ export const cues = {
   low: ['前摆高度偏低，双手摆到胸前。', 'Bring your hands up to chest height.'],
   overhead: ['前摆偏高，在胸肩高度收住。', 'Keep the swing around chest to shoulder height.'],
   finish: ['前摆时把身体站直。', 'Stand tall at the top of the swing.'],
-  halfway: ['过半了，稳住节奏！', 'Halfway there. Keep that rhythm!'],
+  halfway: ['已经过半了，稳住节奏！', 'Halfway there. Keep that rhythm!'],
   final: ['最后一次，加油！', 'One more. You’ve got this!'],
   done: ['目标达成，干得漂亮！', 'Target reached. Great work!']
 };
@@ -146,7 +146,7 @@ export class TrainingAudio {
   loadPack(language) {
     let entry = this.packs.get(language);
     if (!entry || entry.failed) {
-      entry = language === 'zh' ? this.openParts(language, '0c8897c9') : this.openWhole(language, '94523228');
+      entry = language === 'zh' ? this.openParts(language, '39f34def') : this.openWhole(language, '94523228');
       this.packs.set(language, entry);
     } else if (entry.parts) {
       // A long set releases its first numbers. Bring them back for the next.
@@ -162,7 +162,7 @@ export class TrainingAudio {
   // Without this table numbers still play, only their beat is less even.
   async loadAttacks(entry, language) {
     try {
-      this.attacks ??= download('./audio/attacks.json?v=a728a1c9')
+      this.attacks ??= download('./audio/attacks.json?v=f9b0edf3')
         .then(bytes => JSON.parse(new TextDecoder().decode(bytes)));
       entry.attacks = (await this.attacks)[language];
     } catch { this.attacks = null; }

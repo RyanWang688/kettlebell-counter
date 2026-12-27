@@ -14,7 +14,6 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
-import torch
 
 BASE = "年轻的女健身教练，标准普通话，咬字清楚，声音自然，像真人在现场说话。"
 FEELINGS = {
@@ -69,6 +68,7 @@ TAKES = [(style, temperature, seed) for style in (0, 1) for temperature in (0.7,
 
 
 def main():
+    import torch
     from qwen_tts import Qwen3TTSModel
 
     out = Path(sys.argv[1])

@@ -2,7 +2,7 @@ import { CountVoice } from './count-voice.mjs?v=phrase1';
 import { SwingCoach, referencePace } from './coach.mjs?v=apex1';
 import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
-import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=phrase1';
+import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=voice1';
 
 const byId = (id) => document.getElementById(id);
 const video = byId('feed');

@@ -74,9 +74,9 @@ def english(key, x):
 RATIOS = {"121": 1.06, "122": .91, "123": .93, "209": .90, "220": .93,
           "275": .92, "290": .90, "295": .93, "329": .94, "362": .94,
           "363": 1.04, "398": 1.05, "409": .96, "410": 1.05,
-          "399": .89, "halfway": .91, "final": .85, "eggFirst": .95}
+          "399": .89}
 SHELF_DB = {"121": 7, "122": -8, "123": -4, "147": -3, "157": -3,
-            "231": 3, "248": -4, "450": 4, "final": -2}
+            "231": 3, "248": -4, "450": 4}
 
 
 def mandarin(key, x):
@@ -94,13 +94,11 @@ def mandarin(key, x):
             call(scaled, "Add point", t, f * ratio)
         call([scaled, manipulation], "Replace pitch tier")
         x = call(manipulation, "Get resynthesis (overlap-add)").values[0].copy()
-    if key == "halfway":
-        x = compact_halfway(x)
     if key in SHELF_DB:
         high = sosfiltfilt(butter(2, 1900, "highpass", fs=RATE, output="sos"), x)
         # Match the brightness of repeated openings and leave the endings intact.
         times = np.arange(len(x)) / RATE
-        fade = np.clip((.55 - times) / .2, 0, 1) if key.isdecimal() else 1
+        fade = np.clip((.55 - times) / .2, 0, 1)
         x = x + high * (10 ** (SHELF_DB[key] * fade / 20) - 1)
     return level(x)
 
@@ -118,6 +116,30 @@ def read_clip(signal, offset, duration):
     return signal[round(offset * RATE):round((offset + duration) * RATE)]
 
 
+def expressive(data, index):
+    """Replace the coaching phrases, which follow the counts, with the
+    expressive takes selected in voice/phrases.json."""
+    spans = json.loads(Path("voice/phrases.json").read_text(encoding="utf8"))
+    takes, sr = sf.read("voice/phrases.flac")
+    assert sr == RATE
+    phrases = [k for k in index if not k.isdecimal()]
+    assert set(spans) <= set(phrases)
+    start = min(index[k][0] for k in phrases)
+    assert start >= max(sum(index[k]) for k in index if k.isdecimal())
+    pos = round(start * RATE)
+    pieces = [data[:pos]]
+    for key in phrases:
+        if key in spans:
+            begin, length = spans[key]["span"]
+            x = level(takes[begin:begin + length].copy())
+        else:
+            x = level(read_clip(data, *index[key]).copy())
+        index[key] = [round(pos / RATE, 6), round(len(x) / RATE, 6)]
+        pieces += [x, np.zeros(round(.36 * RATE))]
+        pos += len(pieces[-2]) + len(pieces[-1])
+    return np.concatenate(pieces)
+
+
 def build(source, dest, lang):
     path = source / f"{lang}.mp3"
     raw_index = path.with_suffix(".json").read_text()
@@ -131,11 +153,14 @@ def build(source, dest, lang):
     if lang == "zh":
         numbers = {int(k): mandarin(k, read_clip(data, *t)) for k, t in index.items() if k.isdecimal()}
         evened = {str(n): level(y) for n, y in even_out(numbers).items()}
+        data = expressive(data, index)
     for key, timing in index.items():
         x = read_clip(data, *timing)
+        if lang == "zh" and key not in evened:
+            continue
         if lang == "zh":
             # Preserve all onsets and the original count-preview beat.
-            y = evened[key] if key in evened else mandarin(key, x)
+            y = evened[key]
             x[:len(y)] = y
             if len(y) < len(x):
                 x[len(y):] = 0

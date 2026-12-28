@@ -30,23 +30,8 @@ jobs:
           npx playwright install --with-deps chromium webkit
       - name: Check who can read and change records in a real Postgres
         run: node --test supabase/schema.test.mjs
-      - name: Install reviewed Mandarin and existing English recordings
-        run: |
-          mkdir -p dist/audio
-          cp audio/{zh,en}.{json,mp3} dist/audio/
-          cp audio/attacks.json audio/music-*.mp3 dist/audio/
-          node split_voice.mjs audio/zh.json audio/zh.mp3 dist/audio
       - name: Assemble public site
-        run: |
-          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs download.mjs tracking.mjs vision.mjs account.mjs cloud.mjs records.mjs pose-worker.js dist/
-          mkdir -p dist/pose-assets
-          cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
-          cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm
-          for quality in full lite; do
-            model="pose_landmarker_${quality}"
-            curl -fLsS --retry 2 --max-time 55 "https://storage.googleapis.com/mediapipe-models/pose_landmarker/$model/float16/1/$model.task" -o "dist/pose-assets/$model.task"
-          done
-          touch dist/.nojekyll
+        run: bash assemble.sh
       - name: Collect public reference footage
         run: |
           for view in side front; do

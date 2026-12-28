@@ -1,0 +1,8 @@
+{
+  "appId": "io.github.ryanwang688.kettlebell",
+  "appName": "壶铃训练",
+  "webDir": "../dist",
+  "backgroundColor": "#0b0d0e",
+  "ios": { "contentInset": "never" },
+  "server": { "androidScheme": "https" }
+}

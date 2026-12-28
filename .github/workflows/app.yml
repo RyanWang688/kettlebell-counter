@@ -1,0 +1,79 @@
+name: Build iPhone and Android apps
+on:
+  workflow_dispatch:
+  push:
+    paths: ['app/**', '.github/workflows/app.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Put the site into the app
+        run: |
+          npm install --no-save @mediapipe/tasks-vision@0.10.21
+          bash assemble.sh
+          cd app && npm ci --ignore-scripts && npx cap sync android
+      - name: Build an installable test version
+        run: cd app/android && ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-test-app
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+      - name: Start it on an emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-36;google_apis;x86_64'
+          (yes || true) | "$tools/sdkmanager" --install emulator "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -camera-back emulated -camera-front emulated -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb install app/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n io.github.ryanwang688.kettlebell/.MainActivity
+          sleep 25
+          adb exec-out screencap -p > android.png
+          adb shell pidof io.github.ryanwang688.kettlebell
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: android-screen, path: 'android.png', retention-days: 14 }
+
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - name: Put the site into the app
+        run: |
+          npm install --no-save @mediapipe/tasks-vision@0.10.21
+          bash assemble.sh
+          cd app && npm ci --ignore-scripts && npx cap sync ios
+      - name: Build for the simulator
+        run: |
+          cd app/ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Start it on a simulated iPhone
+        run: |
+          phone=$(xcrun simctl list devices available -j | node -e "const d=JSON.parse(require('fs').readFileSync(0)).devices;console.log(Object.values(d).flat().find(x=>x.name.startsWith('iPhone')).udid)")
+          xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" app/ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$phone" io.github.ryanwang688.kettlebell
+          sleep 25
+          xcrun simctl io "$phone" screenshot ios.png
+          xcrun simctl spawn "$phone" launchctl list | grep io.github.ryanwang688.kettlebell
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone-screen, path: ios.png, retention-days: 14 }

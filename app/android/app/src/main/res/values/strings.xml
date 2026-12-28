@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">壶铃训练</string>
+    <string name="title_activity_main">壶铃训练</string>
+    <string name="package_name">io.github.ryanwang688.kettlebell</string>
+    <string name="custom_url_scheme">io.github.ryanwang688.kettlebell</string>
+</resources>

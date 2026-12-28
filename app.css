@@ -225,6 +225,18 @@ dialog::backdrop{background:#000b}
 #sessions article strong{font:700 1.28rem Arial,sans-serif;color:var(--accent)}
 #sessions small{display:block;color:var(--muted);margin-top:4px}
 #clearLog,#clearConfirm button{padding:0 14px}
+#closeAccount{font-size:1.7rem;min-width:48px}
+#accountDialog form,#profile{display:grid;gap:12px;margin-top:8px}
+#accountDialog input{width:100%;min-height:52px;padding:0 14px;border-radius:12px;background:var(--bg);border:1px solid #59605f;font-size:1.06rem}
+#accountDialog #code{font-size:1.5rem;letter-spacing:.2em}
+#accountDialog label{font-weight:650;margin-bottom:-6px}
+#accountDialog .fine,#syncState{color:var(--muted);font-size:.88rem}
+#accountDialog strong{overflow-wrap:anywhere}
+#profileEmail{display:block;font-size:1.06rem}
+.form-actions{display:flex;gap:10px}
+.form-actions button{flex:1;padding:0 14px}
+.danger{color:#ff9787}
+#accountStatus{min-height:1.45em;margin-top:12px;color:var(--warm)}
 #confirmClear{color:#ff9787}
 @media(max-width:430px){.count{font-size:clamp(3.65rem,18vw,4.75rem)}.score{padding:10px 12px;min-width:132px}.session-control{width:48px;height:48px}.session-actions{gap:5px}.cadence-reading{font-size:.8rem}.coach-strip{font-size:.95rem}}
 @media(max-width:360px){.session-top{left:8px;right:8px}.count{font-size:3.35rem}.score{padding-inline:9px}#goalLabel{font-size:.9rem}}

@@ -179,6 +179,160 @@ async function verifyWorkoutRecovery(browser, url) {
   console.log('PASS: retry, reader, denied camera, invalid file, 5-rep trial, background, cross-tab deletion');
 }
 
+// Accounts against a stand-in for Supabase that enforces who owns what.
+function fakeCloud() {
+  const people = new Map();
+  let rows = [];
+  let online = true;
+  const reply = (status, data) => ({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+    body: data === undefined ? '' : JSON.stringify(data) });
+  async function answer(route) {
+    const request = route.request();
+    if (!online) return route.abort('internetdisconnected');
+    if (request.method() === 'OPTIONS') {
+      return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization',
+        'access-control-allow-methods': 'GET,POST,DELETE' } });
+    }
+    const { pathname, searchParams } = new URL(request.url());
+    const body = request.postDataJSON();
+    const user = request.headers().authorization?.slice('Bearer '.length + 'access-'.length);
+    if (pathname === '/auth/v1/otp') return route.fulfill(reply(200, {}));
+    if (pathname === '/auth/v1/verify') {
+      if (body.token !== '123456') return route.fulfill(reply(403, { error_code: 'otp_expired' }));
+      const id = 'id-' + body.email;
+      people.set(id, body.email);
+      return route.fulfill(reply(200, { access_token: 'access-' + id, refresh_token: 'refresh-' + id, expires_in: 3600, user: { id, email: body.email } }));
+    }
+    if (pathname === '/auth/v1/logout') return route.fulfill(reply(204));
+    if (!people.has(user)) return route.fulfill(reply(401, { code: 'PGRST301' }));
+    if (pathname === '/rest/v1/rpc/delete_account') {
+      people.delete(user);
+      rows = rows.filter(row => row.user_id !== user);
+      return route.fulfill(reply(204));
+    }
+    if (request.method() === 'POST') {
+      assert.ok(body.every(row => row.user_id === user), 'only own records are sent');
+      for (const row of body) if (!rows.some(old => old.user_id === user && old.at === row.at)) rows.push(row);
+      return route.fulfill(reply(201));
+    }
+    if (request.method() === 'DELETE') {
+      const at = searchParams.get('at')?.slice(3);
+      rows = rows.filter(row => row.user_id !== user || (at && row.at !== Number(at)));
+      return route.fulfill(reply(204));
+    }
+    return route.fulfill(reply(200, rows.filter(row => row.user_id === user).sort((a, b) => b.at - a.at)));
+  }
+  return { rows: () => rows, people, connect: value => { online = value; }, async open(browser, url, saved = []) {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, locale: 'zh-CN' });
+    await context.route('**/cloud.mjs*', route => route.fulfill({ contentType: 'text/javascript',
+      body: "export const cloud = { url: 'https://demo.supabase.co', key: 'sb_publishable_demo' };" }));
+    await context.route('https://demo.supabase.co/**', answer);
+    const page = await context.newPage();
+    page.problems = [];
+    page.on('pageerror', error => page.problems.push(error.message));
+    await page.goto(url);
+    if (saved.length) {
+      await page.evaluate(value => localStorage.setItem('swing-sessions-v1', JSON.stringify(value)), saved);
+      await page.reload();
+    }
+    return page;
+  } };
+}
+
+async function verifyAccounts(browser, url) {
+  const plain = await browser.newPage();
+  await plain.goto(url);
+  assert.equal(await plain.isVisible('#account'), false, 'no sign-in without a configured project');
+  await plain.close();
+
+  const cloud = fakeCloud();
+  const made = (at, count) => ({ at: Date.UTC(2026, 11, 1) + at * 60000, count, target: 20, seconds: 30, average: 40, paces: [40, 41, 39], file: false });
+  const status = (page, text) => page.waitForFunction(value => document.querySelector('#accountStatus').textContent.includes(value), text);
+  const count = async page => {
+    await page.click('#history');
+    await page.waitForTimeout(300);
+    const n = await page.locator('#sessions article').count();
+    await page.click('#closeLog');
+    return n;
+  };
+  async function signIn(page, email) {
+    await page.click('#account');
+    await page.fill('#email', email);
+    await page.click('#emailForm .primary');
+    await page.waitForSelector('#codeForm:not([hidden])');
+    assert.equal(await page.isDisabled('#resend'), true);
+    await page.fill('#code', '999999');
+    await page.click('#codeForm .primary');
+    await status(page, '验证码不对或已过期');
+    await page.fill('#code', '123 456');
+    await page.click('#codeForm .primary');
+    await status(page, '登录成功');
+    await page.waitForFunction(() => document.querySelector('#syncState').textContent.includes('已同步'));
+  }
+
+  const phone = await cloud.open(browser, url, [made(2, 12), made(1, 11)]);
+  const fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  assert.ok(await fits(), 'the header fits a small phone');
+  await phone.screenshot({ path: '/tmp/ux-account-setup.png' });
+  await phone.click('#account');
+  await phone.screenshot({ path: '/tmp/ux-account-email.png' });
+  await phone.click('#closeAccount');
+  await signIn(phone, 'a@example.com');
+  await phone.screenshot({ path: '/tmp/ux-account-profile.png' });
+  assert.equal(cloud.rows().length, 2, 'records made before signing in are uploaded');
+  await phone.click('#closeAccount');
+
+  const tablet = await cloud.open(browser, url);
+  await signIn(tablet, 'a@example.com');
+  await tablet.click('#closeAccount');
+  assert.equal(await count(tablet), 2, 'another device sees them');
+  const stranger = await cloud.open(browser, url);
+  await signIn(stranger, 'b@example.com');
+  await stranger.click('#closeAccount');
+  assert.equal(await count(stranger), 0);
+
+  // Offline: clearing says so and keeps everything, new sets wait.
+  cloud.connect(false);
+  await tablet.click('#history');
+  await tablet.click('#clearLog');
+  await tablet.click('#confirmClear');
+  await tablet.waitForFunction(() => document.querySelector('#storageHint').textContent.includes('连不上服务器'));
+  assert.equal(await tablet.locator('#sessions article').count(), 2);
+  await phone.evaluate(item => {
+    const all = JSON.parse(localStorage.getItem('swing-sessions-v1'));
+    localStorage.setItem('swing-sessions-v1', JSON.stringify([{ ...item, owner: 'id-a@example.com' }, ...all]));
+  }, made(3, 13));
+  await phone.click('#account');
+  await phone.click('#signOut');
+  await status(phone, '1 组记录还没同步');
+  await phone.click('#closeAccount');
+  assert.equal(await count(phone), 0, 'nothing of the account is shown after signing out');
+  cloud.connect(true);
+  await signIn(phone, 'a@example.com');
+  assert.equal(cloud.rows().length, 3, 'the waiting set is uploaded at the next sign-in');
+  await phone.click('#closeAccount');
+
+  await tablet.click('#clearLog');
+  await tablet.click('#confirmClear');
+  await tablet.waitForFunction(() => !document.querySelector('#sessions article'));
+  assert.equal(cloud.rows().length, 0);
+  assert.equal(await count(phone), 0, 'cleared here, gone there');
+
+  await phone.click('#account');
+  await phone.click('#deleteAccount');
+  await phone.screenshot({ path: '/tmp/ux-account-delete.png' });
+  await phone.click('#confirmDelete');
+  await status(phone, '已删除');
+  assert.deepEqual([...cloud.people.values()], ['b@example.com']);
+  assert.equal(await phone.isVisible('#emailForm'), true);
+  assert.equal(await phone.evaluate(() => localStorage.getItem('swing-account-v1')), null);
+  for (const page of [phone, tablet, stranger]) {
+    assert.deepEqual(page.problems, []);
+    await page.context().close();
+  }
+  console.log('PASS: sign-in by code, sync across devices, offline, clearing, sign-out and account deletion');
+}
+
 // A phone call or a glance at another app must not end a live set.
 async function verifyCameraPause(browser, url) {
   const context = await browser.newContext({ permissions: ['camera'], viewport: { width: 390, height: 844 } });
@@ -805,6 +959,7 @@ try {
   assert.ok(maximum.events.clips.includes(guide['500'][0]), '500 is spoken at the goal');
   console.log('PASS: 50–500 staged integer sliders, upper-bound workout and bilingual counting above 50');
   await verifyCameraPause(browser, 'http://127.0.0.1:' + server.address().port);
+  await verifyAccounts(browser, 'http://127.0.0.1:' + server.address().port);
   await verifyWorkoutRecovery(browser, 'http://127.0.0.1:' + server.address().port);
   console.log('PASS: real video/model, camera, speech packs, rhythm, targets, progress and camera release');
 } finally {

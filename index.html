@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0d0e">
 <title>壶铃摆动计数器</title>
-<link rel="stylesheet" href="./app.css?v=music1">
+<link rel="stylesheet" href="./app.css?v=account1">
 </head>
 <body>
 <main id="setup" class="setup" aria-labelledby="setupTitle">
   <header class="mast">
     <div class="wordmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M10 17C6 6 13 4 18 4s12 2 8 13" stroke="currentColor" stroke-width="4" fill="none"/><path d="M4 24C4 8 32 8 32 24q0 5-5 8H9q-5-3-5-8" fill="currentColor"/><path d="m20 14-9 10h6l-1 6 9-10h-6z" fill="#0b0d0e"/></svg>壶铃训练</div>
-    <nav><button id="history" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"/></svg>训练记录</button></nav>
+    <nav><button id="history" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2"/></svg>训练记录</button><button id="account" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21q0-7 8-7t8 7"/></svg><span id="accountLabel">登录</span></button></nav>
   </header>
   <div class="setup-grid">
     <section class="intro">
@@ -156,8 +156,23 @@
 <dialog id="log" aria-labelledby="logTitle"><header><h2 id="logTitle">训练记录</h2><button id="closeLog" aria-label="关闭记录">×</button></header>
 <p id="storageHint">仅在本机保留最近 30 组，不保存视频。</p><div id="sessions"></div>
 <button id="clearLog" class="ghost">清空记录</button>
-<div id="clearConfirm" hidden><p>清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
+<div id="clearConfirm" hidden><p id="clearText">清空本机的训练记录？此操作无法撤销。</p><button id="cancelClear">取消</button><button id="confirmClear">确认清空</button></div>
 </dialog>
-<script type="module" src="./app.mjs?v=voice1"></script>
+<dialog id="accountDialog" aria-labelledby="accountTitle"><header><h2 id="accountTitle">登录</h2><button id="closeAccount" type="button" aria-label="关闭">×</button></header>
+<form id="emailForm"><p>登录后，训练记录会存到你的账号，换手机也能看到。不登录也可以照常训练。</p>
+<label for="email">邮箱</label><input id="email" type="email" autocomplete="email" required maxlength="254">
+<button class="primary">发送验证码</button>
+<p class="fine">会保存：邮箱，每组的次数、目标、用时和节奏。本机已有的记录也会一起存入。训练画面不会上传，账号可随时删除。</p></form>
+<form id="codeForm" hidden><p>验证码已发送到 <strong id="sentTo"></strong>。没收到时，请看一下垃圾邮件。</p>
+<label for="code">验证码</label><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,12}" title="邮件里的数字验证码" required>
+<button class="primary">登录</button>
+<div class="form-actions"><button id="resend" type="button" class="ghost">重新发送</button><button id="changeEmail" type="button" class="ghost">换个邮箱</button></div></form>
+<div id="profile" hidden><p>当前账号<strong id="profileEmail"></strong></p><p id="syncState"></p>
+<div class="form-actions"><button id="syncNow" type="button" class="ghost">立即同步</button><button id="signOut" type="button" class="ghost">退出登录</button></div>
+<button id="deleteAccount" type="button" class="danger">删除账号</button>
+<div id="deleteConfirm" hidden><p>删除账号和账号里的全部训练记录？此操作无法撤销。</p><div class="form-actions"><button id="cancelDelete" type="button" class="ghost">取消</button><button id="confirmDelete" type="button" class="ghost danger">确认删除</button></div></div></div>
+<p id="accountStatus" role="status"></p>
+</dialog>
+<script type="module" src="./app.mjs?v=account1"></script>
 </body>
 </html>

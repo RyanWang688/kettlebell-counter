@@ -2,6 +2,9 @@ import { CountVoice } from './count-voice.mjs?v=phrase1';
 import { SwingCoach, referencePace } from './coach.mjs?v=apex1';
 import { RecordingSampler, PoseTracker, restoreLandmarks } from './tracking.mjs?v=route1';
 import { bounded, startPoseEngine } from './vision.mjs';
+import { cloud } from './cloud.mjs';
+import { Account, validConfig } from './account.mjs';
+import { add, clear, merge, pending, signedOut, valid, visible } from './records.mjs';
 import { TrainingAudio, allowHalfway, cues, guidance, rewards } from './sound.mjs?v=voice1';
 
 const byId = (id) => document.getElementById(id);
@@ -1068,20 +1071,23 @@ fillRange(targetRange);
 const historyKey = 'swing-sessions-v1';
 const historyDialog = byId('log');
 let lastResult;
-let sessions = [];
+let records = []; // everything kept on this device
+let sessions = []; // what the person using it may see
 let stored = true;
+let account = null;
+try { if (validConfig(cloud)) account = new Account(cloud); } catch (error) { console.error(error); }
 function readSessions() {
   try {
     const saved = JSON.parse(localStorage.getItem(historyKey) || '[]');
     if (!Array.isArray(saved)) throw new Error('Invalid training log');
-    sessions = saved.filter(item =>
-      item && Number.isInteger(item.count) && item.count > 0 && Number.isFinite(item.seconds) &&
-      Number.isInteger(item.target) && Number.isFinite(item.at)).slice(0,30);
+    records = saved.filter(valid);
     stored = true;
-  } catch { stored = false; }
+  } catch { records = []; stored = false; }
+  sessions = visible(records, account?.user);
 }
 window.addEventListener('storage', event => {
   if (historyDialog.open && (event.key === historyKey || event.key === null)) listSessions();
+  if (account && event.key !== historyKey) showAccount();
 });
 
 function secondsFor(session) {
@@ -1097,19 +1103,55 @@ function clockText(seconds) {
 }
 
 // Never merge against a snapshot from when this tab was opened.
-async function updateHistory(item, replacedAt) {
+async function changeRecords(change, discardDamaged) {
   function write() {
     readSessions();
-    if (!stored && item) return false;
-    const next = item ? [item,...sessions.filter(saved => saved.at !== replacedAt)].slice(0,30) : [];
-    if (item) localStorage.setItem(historyKey,JSON.stringify(next));
+    if (!stored && !discardDamaged) return false;
+    const next = change(records);
+    if (next.length) localStorage.setItem(historyKey,JSON.stringify(next));
     else localStorage.removeItem(historyKey);
-    sessions = next;
+    readSessions();
     return true;
   }
   try {
     return navigator.locks ? await navigator.locks.request(historyKey, write) : write();
   } catch { return false; }
+}
+
+function updateHistory(item, replacedAt) {
+  const user = account?.user;
+  return item ? changeRecords(all => add(all, item, user, replacedAt)) : changeRecords(all => clear(all, user), true);
+}
+
+// One tab at a time talks to the account, so that a sync cannot bring back
+// records that are being cleared.
+const alone = work => navigator.locks ? navigator.locks.request('swing-sync', work) : work();
+
+let syncing;
+function sync() {
+  const user = account?.user;
+  if (!user) return Promise.resolve(false);
+  const run = alone(async () => {
+    readSessions();
+    const items = pending(records, user);
+    await account.upload(user, items);
+    const online = await account.download(user);
+    if (account.user !== user) return false;
+    return changeRecords(all => merge(all, user, items, online));
+  });
+  syncing = run;
+  showAccount();
+  return run.then(ok => {
+    syncError = '';
+    return ok;
+  }, error => {
+    syncError = accountMessage(error);
+    return false;
+  }).finally(() => {
+    if (syncing === run) syncing = null;
+    showAccount();
+    if (historyDialog.open && byId('clearConfirm').hidden) listSessions();
+  });
 }
 
 function displayResult(item,kind) {
@@ -1150,7 +1192,7 @@ function recoverDraft() {
   try {
     const draft = JSON.parse(localStorage.getItem(draftKey));
     localStorage.removeItem(draftKey);
-    if (Number.isInteger(draft?.count) && draft.count > 0) void updateHistory(draft, draft.at);
+    if (Number.isInteger(draft?.count) && draft.count > 0) return updateHistory(draft, draft.at);
   } catch {}
 }
 
@@ -1191,6 +1233,9 @@ function finishSet(session,kind) {
       }
       if (lastResult !== item) return;
       notice.textContent = ok ? '已保存到本机训练记录。' : '保存失败，请检查浏览器存储权限。';
+      if (ok && account?.user) sync().then(online => {
+        if (lastResult === item) notice.textContent = online ? '已保存到账号。' : '已保存到本机，联网后会同步到账号。';
+      });
     });
   }
   lastResult = item;
@@ -1201,7 +1246,11 @@ function listSessions() {
   readSessions();
   const list = byId('sessions');
   list.replaceChildren();
-  byId('storageHint').textContent = stored ? '仅在本机保留最近 30 组，不保存视频。' : '浏览器存储不可用，记录可能无法保存。';
+  byId('storageHint').textContent = !stored ? '浏览器存储不可用，记录可能无法保存。'
+    : account?.user ? '账号里最近 100 组，不保存视频。' + (pending(records, account.user).length ? '有记录等待同步。' : '')
+    : records.length > sessions.length ? '账号里的记录登录后显示。未登录时在本机保留最近 30 组。'
+    : '仅在本机保留最近 30 组，不保存视频。';
+  byId('clearText').textContent = account?.user ? '清空账号里的全部训练记录？其他设备上的也会清空，此操作无法撤销。' : '清空本机的训练记录？此操作无法撤销。';
   byId('clearLog').hidden = !sessions.length;
   byId('clearConfirm').hidden = true;
   if (!sessions.length) list.textContent = '暂时没有记录。完成第一组后，在这里查看成绩。';
@@ -1218,7 +1267,7 @@ function listSessions() {
     list.append(row);
   }
 }
-byId('history').onclick = () => { listSessions(); historyDialog.showModal(); };
+byId('history').onclick = () => { listSessions(); historyDialog.showModal(); void sync(); };
 byId('closeLog').onclick = () => historyDialog.close();
 byId('clearLog').onclick = () => {
   byId('clearLog').hidden = true;
@@ -1228,10 +1277,140 @@ byId('clearLog').onclick = () => {
 byId('cancelClear').onclick = () => { listSessions(); byId('clearLog').focus(); };
 byId('confirmClear').onclick = async () => {
   byId('confirmClear').disabled = true;
-  const cleared = await updateHistory(null);
+  let failure = '清空失败，请检查浏览器存储权限后重试。';
+  const user = account?.user;
+  const cleared = user ? await alone(async () => {
+    await account.clearRecords(user);
+    return updateHistory(null);
+  }).catch(error => { failure = '清空失败。' + accountMessage(error); return false; }) : await updateHistory(null);
   byId('confirmClear').disabled = false;
   listSessions();
-  if (!cleared) byId('storageHint').textContent = '清空失败，请检查浏览器存储权限后重试。';
+  if (!cleared) byId('storageHint').textContent = failure;
   byId('closeLog').focus();
 };
-recoverDraft();
+
+// Accounts are optional: training never waits for any of this.
+const accountDialog = byId('accountDialog');
+let syncError = '';
+let address = '';
+let resendAt = 0;
+let resendTimer;
+
+function accountMessage(error) {
+  return ({
+    offline: '连不上服务器，请检查网络后重试。',
+    too_many: '操作太频繁，请过几分钟再试。',
+    over_email_send_rate_limit: '验证码发送太频繁，请过几分钟再试。',
+    otp_expired: '验证码不对或已过期，请检查或重新发送。',
+    email_address_invalid: '这个邮箱地址无法使用，请检查。',
+    email_address_not_authorized: '现在还不能给这个邮箱发验证码，请稍后再试。',
+    validation_failed: '请检查填写的内容。',
+    signed_out: '登录已过期，请重新登录。'
+  })[error?.code] ?? '暂时没有成功，请稍后重试。';
+}
+
+function showAccount() {
+  if (!account) return;
+  const { user, email } = account;
+  byId('account').hidden = false;
+  byId('accountLabel').textContent = user ? '账号' : '登录';
+  byId('accountTitle').textContent = user ? '我的账号' : '登录';
+  byId('emailForm').hidden = Boolean(user || address);
+  byId('codeForm').hidden = Boolean(user || !address);
+  byId('profile').hidden = !user;
+  byId('sentTo').textContent = address;
+  byId('profileEmail').textContent = email ?? '';
+  if (user) {
+    readSessions();
+    const waiting = pending(records, user).length;
+    byId('syncState').textContent = syncing ? '正在同步…' : syncError
+      || (waiting ? waiting + ' 组记录等待同步。' : '训练记录已同步。');
+  }
+  byId('syncNow').disabled = Boolean(syncing);
+}
+
+function countdown() {
+  clearTimeout(resendTimer);
+  const left = Math.ceil((resendAt - Date.now()) / 1000);
+  byId('resend').disabled = left > 0;
+  byId('resend').textContent = left > 0 ? left + ' 秒后可重发' : '重新发送';
+  if (left > 0) resendTimer = setTimeout(countdown, 1000);
+}
+
+// Runs one account action: buttons wait for it and its problem is shown.
+async function accountAction(work, waiting) {
+  const status = byId('accountStatus');
+  const buttons = [...accountDialog.querySelectorAll('button:not(#closeAccount)')].filter(button => !button.disabled);
+  for (const button of buttons) button.disabled = true;
+  status.textContent = waiting;
+  let done = '';
+  try { done = await work() ?? ''; } catch (error) { done = accountMessage(error); }
+  for (const button of buttons) button.disabled = false;
+  showAccount();
+  countdown();
+  status.textContent = done;
+}
+
+async function sendCode(email) {
+  await account.requestCode(email);
+  address = email;
+  resendAt = Date.now() + 60000;
+}
+
+function askDelete(open) {
+  byId('deleteAccount').hidden = open;
+  byId('deleteConfirm').hidden = !open;
+}
+
+if (account) {
+  byId('account').onclick = () => {
+    byId('accountStatus').textContent = '';
+    askDelete(false);
+    showAccount();
+    accountDialog.showModal();
+    if (!account.user) byId(address ? 'code' : 'email').focus();
+  };
+  byId('closeAccount').onclick = () => accountDialog.close();
+  byId('emailForm').onsubmit = async event => {
+    event.preventDefault();
+    await accountAction(() => sendCode(byId('email').value.trim()), '正在发送…');
+    if (address) byId('code').focus();
+  };
+  byId('resend').onclick = () => accountAction(async () => { await sendCode(address); return '新验证码已发送，请用最新的一封。'; }, '正在发送…');
+  byId('changeEmail').onclick = () => { address = ''; byId('code').value = ''; byId('accountStatus').textContent = ''; showAccount(); byId('email').focus(); };
+  byId('codeForm').onsubmit = event => {
+    event.preventDefault();
+    accountAction(async () => {
+      await account.signIn(address, byId('code').value.replace(/\s/g, ''));
+      address = '';
+      resendAt = 0;
+      byId('code').value = '';
+      void sync();
+      return '登录成功。';
+    }, '正在登录…');
+  };
+  byId('syncNow').onclick = () => void sync();
+  byId('signOut').onclick = () => accountAction(async () => {
+    const { user } = account;
+    await sync();
+    readSessions();
+    const waiting = pending(records, user).length;
+    await account.signOut();
+    await changeRecords(all => signedOut(all, user));
+    return waiting ? '已退出登录。' + waiting + ' 组记录还没同步，下次登录这个账号时会上传。' : '已退出登录。';
+  }, '正在退出…');
+  byId('deleteAccount').onclick = () => { askDelete(true); byId('cancelDelete').focus(); };
+  byId('cancelDelete').onclick = () => { askDelete(false); byId('deleteAccount').focus(); };
+  byId('confirmDelete').onclick = () => accountAction(async () => {
+    const { user } = account;
+    await alone(async () => {
+      await account.remove(user);
+      await changeRecords(all => all.filter(item => item.owner !== user));
+    });
+    askDelete(false);
+    return '账号和训练记录已删除。';
+  }, '正在删除…');
+  window.addEventListener('online', () => void sync());
+}
+showAccount();
+void Promise.resolve(recoverDraft()).then(sync);

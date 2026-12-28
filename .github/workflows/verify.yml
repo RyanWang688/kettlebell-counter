@@ -21,13 +21,15 @@ jobs:
         with:
           node-version: '22'
       - name: Check swing recognition with controlled landmark sequences
-        run: node --test coach.test.mjs tracking.test.mjs voice.test.mjs
+        run: node --test coach.test.mjs tracking.test.mjs voice.test.mjs account.test.mjs
       - name: Install media and browser tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
-          npm install --no-save playwright@1.58.2 @mediapipe/tasks-vision@0.10.21
+          npm install --no-save playwright@1.58.2 @mediapipe/tasks-vision@0.10.21 @electric-sql/pglite@0.6.4
           npx playwright install --with-deps chromium webkit
+      - name: Check who can read and change records in a real Postgres
+        run: node --test supabase/schema.test.mjs
       - name: Install reviewed Mandarin and existing English recordings
         run: |
           mkdir -p dist/audio
@@ -36,7 +38,7 @@ jobs:
           node split_voice.mjs audio/zh.json audio/zh.mp3 dist/audio
       - name: Assemble public site
         run: |
-          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs download.mjs tracking.mjs vision.mjs pose-worker.js dist/
+          cp index.html swing.png app.css app.mjs coach.mjs sound.mjs count-voice.mjs download.mjs tracking.mjs vision.mjs account.mjs cloud.mjs records.mjs pose-worker.js dist/
           mkdir -p dist/pose-assets
           cp node_modules/@mediapipe/tasks-vision/vision_bundle.mjs dist/pose-assets/
           cp -R node_modules/@mediapipe/tasks-vision/wasm dist/pose-assets/wasm
